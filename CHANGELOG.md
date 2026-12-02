@@ -13,6 +13,10 @@ Don't forget to remove deprecated code on each major release!
 
 ## [Unreleased]
 
+- No changes here, yet!
+
+## [4.5.1] - 2026-12-01
+
 ### Fixed
 
 - ASGI requests for static files with non-ASCII names are now served correctly. `ServeStaticASGI` previously applied the WSGI latin-1/UTF-8 path re-decode to `scope["path"]`, which the ASGI HTTP specification already provides as a decoded Unicode string, so those requests returned 404.
@@ -239,7 +243,8 @@ Don't forget to remove deprecated code on each major release!
 
 - Forked from [`whitenoise`](https://github.com/evansd/whitenoise) to add ASGI support.
 
-[Unreleased]: https://github.com/Archmonger/ServeStatic/compare/4.5.0...HEAD
+[Unreleased]: https://github.com/Archmonger/ServeStatic/compare/4.5.1...HEAD
+[4.5.1]: https://github.com/Archmonger/ServeStatic/compare/4.5.0...4.5.1
 [4.5.0]: https://github.com/Archmonger/ServeStatic/compare/4.4.1...4.5.0
 [4.4.1]: https://github.com/Archmonger/ServeStatic/compare/4.4.0...4.4.1
 [4.4.0]: https://github.com/Archmonger/ServeStatic/compare/4.3.4...4.4.0
