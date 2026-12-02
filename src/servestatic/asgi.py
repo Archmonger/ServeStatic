@@ -6,7 +6,7 @@ from asgiref.compatibility import guarantee_single_callable
 from asgiref.typing import HTTPResponseBodyEvent, HTTPResponseStartEvent
 
 from servestatic.base import ServeStaticBase
-from servestatic.utils import decode_path_info, get_block_size, run_async_in_thread
+from servestatic.utils import get_block_size, run_async_in_thread
 
 if TYPE_CHECKING:
     from asgiref.typing import (
@@ -29,7 +29,10 @@ class ServeStaticASGI(ServeStaticBase):
         static_file = None
         if scope["type"] == "http":
             http_scope = cast("HTTPScope", scope)
-            path = decode_path_info(http_scope["path"])
+            # ASGI already percent-decodes scope["path"] into a Unicode string.
+            # decode_path_info() is the WSGI latin-1/UTF-8 transform and would
+            # corrupt non-ASCII names.
+            path = http_scope["path"]
             if self.autorefresh:
                 static_file = await run_async_in_thread(self.find_file, path)
             else:

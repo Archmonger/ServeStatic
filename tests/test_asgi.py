@@ -7,6 +7,7 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
@@ -530,3 +531,39 @@ def test_asgi_symlink_escape_can_be_enabled(autorefresh):
         assert send.body == outside_content
     finally:
         shutil.rmtree(tmp_dir)
+
+
+@pytest.mark.parametrize("autorefresh", [True, False])
+def test_asgi_serves_non_ascii_file_names(autorefresh):
+    # ASGI HTTP: scope["path"] is already percent-decoded Unicode; scope["raw_path"]
+    # is the original request target (typically percent-encoded bytes). A WSGI
+    # latin-1/UTF-8 re-decode of path would corrupt these names and 404.
+    tmp_dir = tempfile.mkdtemp()
+    try:
+        filename = "café-日本.txt"
+        content = b"non-ascii-body"
+        (Path(tmp_dir) / filename).write_bytes(content)
+        app = ServeStaticASGI(None, root=tmp_dir, autorefresh=autorefresh)
+        path = f"/{filename}"
+        # The usual on-the-wire form is percent-encoded; either is valid raw_path.
+        encoded_raw_path = quote(path, safe="/").encode("ascii")
+        raw_path = path.encode("utf-8")
+        for raw in (encoded_raw_path, raw_path):
+            scope = AsgiHttpScopeEmulator({"path": path, "raw_path": raw})
+            receive = AsgiReceiveEmulator()
+            send = AsgiSendEmulator()
+            asyncio.run(app(scope, receive, send))
+            assert send.status == 200
+            assert send.body == content
+    finally:
+        shutil.rmtree(tmp_dir)
+
+
+def test_non_ascii_requests_safely_ignored(application):
+    scope = AsgiHttpScopeEmulator({"path": "/test\u263a"})
+    receive = AsgiReceiveEmulator()
+    send = AsgiSendEmulator()
+    asyncio.run(application(scope, receive, send))
+    assert send.status == 404
+    assert send.body == b"Not Found"
+    assert b"text/plain" in send.headers[b"content-type"]
