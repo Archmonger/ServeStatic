@@ -557,3 +557,13 @@ def test_asgi_serves_non_ascii_file_names(autorefresh):
             assert send.body == content
     finally:
         shutil.rmtree(tmp_dir)
+
+
+def test_non_ascii_requests_safely_ignored(application):
+    scope = AsgiHttpScopeEmulator({"path": "/test\u263a"})
+    receive = AsgiReceiveEmulator()
+    send = AsgiSendEmulator()
+    asyncio.run(application(scope, receive, send))
+    assert send.status == 404
+    assert send.body == b"Not Found"
+    assert b"text/plain" in send.headers[b"content-type"]
