@@ -13,7 +13,9 @@ Don't forget to remove deprecated code on each major release!
 
 ## [Unreleased]
 
-- No changes here, yet!
+### Fixed
+
+- A `Range: bytes=-0` request, which asks for a zero-length suffix, now returns `416 Range Not Satisfiable` instead of serving the whole file with `206 Partial Content`.
 
 ## [4.5.1] - 2026-12-01
 

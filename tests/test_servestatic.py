@@ -444,6 +444,12 @@ def test_request_last_byte_plus_one_is_out_of_range(server, files):
     assert response.headers["Content-Range"] == f"bytes */{len(files.js_content)}"
 
 
+def test_zero_length_suffix_range_error(server, files):
+    response = server.get(files.js_url, headers={"Range": "bytes=-0"})
+    assert response.status_code == 416
+    assert response.headers["Content-Range"] == f"bytes */{len(files.js_content)}"
+
+
 def test_if_range_etag_matches(server, files):
     etag = server.get(files.js_url).headers["ETag"]
     response = server.get(files.js_url, headers={"Range": "bytes=0-0", "If-Range": etag})
