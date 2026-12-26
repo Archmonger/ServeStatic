@@ -16,6 +16,7 @@ Don't forget to remove deprecated code on each major release!
 ### Fixed
 
 - A `Range: bytes=-0` request, which asks for a zero-length suffix, now returns `416 Range Not Satisfiable` instead of serving the whole file with `206 Partial Content`.
+- Byte-range parsing now requires ASCII decimal digits per RFC 9110 instead of accepting Python `int()` syntax such as signs, underscores, internal spaces, or non-ASCII digits (for example `bytes=--1` or `bytes=-+0`); malformed `Range` headers are ignored and served as `200 OK`.
 
 ## [4.5.1] - 2026-12-01
 

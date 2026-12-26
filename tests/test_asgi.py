@@ -132,6 +132,16 @@ def test_zero_length_suffix_range_error(application, test_files):
     assert b"etag" not in send.headers
 
 
+@pytest.mark.parametrize("range_header", [b"bytes=-+0", b"bytes=--1", b"bytes=0-1_0"])
+def test_malformed_numeric_range_ignored(application, test_files, range_header):
+    scope = AsgiHttpScopeEmulator({"path": "/static/app.js", "headers": [(b"range", range_header)]})
+    receive = AsgiReceiveEmulator()
+    send = AsgiSendEmulator()
+    asyncio.run(application(scope, receive, send))
+    assert send.status == 200
+    assert send.body == test_files.js_content
+
+
 def test_wrong_method_type(application, test_files):
     scope = AsgiHttpScopeEmulator({"path": "/static/app.js", "method": "PUT"})
     receive = AsgiReceiveEmulator()

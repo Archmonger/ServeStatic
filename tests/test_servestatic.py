@@ -450,6 +450,34 @@ def test_zero_length_suffix_range_error(server, files):
     assert response.headers["Content-Range"] == f"bytes */{len(files.js_content)}"
 
 
+@pytest.mark.parametrize("range_header", ["bytes=-00", "bytes=-000"])
+def test_zero_length_suffix_range_leading_zeros_error(server, files, range_header):
+    response = server.get(files.js_url, headers={"Range": range_header})
+    assert response.status_code == 416
+    assert response.headers["Content-Range"] == f"bytes */{len(files.js_content)}"
+
+
+@pytest.mark.parametrize(
+    "range_header",
+    [
+        "bytes=-+0",
+        "bytes=-+5",
+        "bytes=--1",
+        "bytes=+0-5",
+        "bytes=0-+5",
+        "bytes=0--5",
+        "bytes=- 0",
+        "bytes=0 -5",
+        "bytes=0-1_0",
+        "bytes=-1_0",
+    ],
+)
+def test_malformed_range_header_ignored(server, files, range_header):
+    response = server.get(files.js_url, headers={"Range": range_header})
+    assert response.status_code == 200
+    assert response.content == files.js_content
+
+
 def test_if_range_etag_matches(server, files):
     etag = server.get(files.js_url).headers["ETag"]
     response = server.get(files.js_url, headers={"Range": "bytes=0-0", "If-Range": etag})
@@ -767,6 +795,42 @@ def test_parse_byte_range_rejects_invalid_units_and_missing_separator():
 def test_parse_byte_range_requires_dash_separator():
     with pytest.raises(ValueError):
         StaticFile.parse_byte_range("bytes=10")
+
+
+@pytest.mark.parametrize(
+    "range_header",
+    [
+        "bytes=-",
+        "bytes=-+0",
+        "bytes=-+5",
+        "bytes=--1",
+        "bytes=+0-5",
+        "bytes=0-+5",
+        "bytes=0--5",
+        "bytes=- 0",
+        "bytes=- 5",
+        "bytes=0 -5",
+        "bytes=0- 5",
+        "bytes=0_1-5",
+        "bytes=0-1_0",
+        "bytes=-1_0",
+        "bytes=-0_0",
+        "bytes=-\u0660",
+        "bytes=\u0660-\u0665",
+        "bytes=0-\u0665",
+        "bytes=-\u00b2",
+        "bytes=0-1,2-3",
+    ],
+)
+def test_parse_byte_range_rejects_non_ascii_digit_tokens(range_header):
+    with pytest.raises(ValueError):
+        StaticFile.parse_byte_range(range_header)
+
+
+def test_parse_byte_range_accepts_open_ended_and_zero_suffix_variants():
+    assert StaticFile.parse_byte_range("bytes=21-") == (21, None)
+    assert StaticFile.parse_byte_range("bytes=-0") == (1, 0)
+    assert StaticFile.parse_byte_range("bytes=-000") == (1, 0)
 
 
 def test_get_path_and_headers_raises_when_no_alternatives_match():

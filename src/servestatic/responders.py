@@ -387,6 +387,12 @@ class StaticFile:
         return start, end
 
     @staticmethod
+    def _parse_range_int(value: str) -> int:
+        if not (value.isascii() and value.isdigit()):
+            raise ValueError
+        return int(value)
+
+    @staticmethod
     def parse_byte_range(range_header: str) -> tuple[int, int | None]:
         units, _, range_spec = range_header.strip().partition("=")
         if units != "bytes":
@@ -397,7 +403,7 @@ class StaticFile:
         if not sep:
             raise ValueError
         if not start_str:
-            suffix_length = int(end_str)
+            suffix_length = StaticFile._parse_range_int(end_str)
             if suffix_length == 0:
                 # A zero-length suffix range is unsatisfiable (RFC 9110
                 # §14.1.2); signal it with an inverted range so the caller
@@ -406,8 +412,8 @@ class StaticFile:
             start = -suffix_length
             end = None
         else:
-            start = int(start_str)
-            end = int(end_str) if end_str else None
+            start = StaticFile._parse_range_int(start_str)
+            end = StaticFile._parse_range_int(end_str) if end_str else None
         return start, end
 
     @staticmethod
