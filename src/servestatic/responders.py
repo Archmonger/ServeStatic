@@ -6,7 +6,7 @@ import os
 import re
 import stat
 from calendar import timegm
-from email.utils import formatdate, parsedate
+from email.utils import formatdate, parsedate, parsedate_to_datetime
 from http import HTTPStatus
 from io import BufferedIOBase
 from typing import TYPE_CHECKING, cast
@@ -187,6 +187,16 @@ class AsyncSlicedFile:
         await self.close()
 
 
+def _parse_http_date(value: str | None) -> tuple[int, ...] | None:
+    if not value:
+        return None
+    try:
+        dt = parsedate_to_datetime(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return dt.utctimetuple()[:6] if dt.tzinfo is not None else dt.timetuple()[:6]
+
+
 class StaticFile:
     __slots__ = ("alternatives", "etag", "last_modified", "not_modified_response")
 
@@ -199,7 +209,7 @@ class StaticFile:
     ) -> None:
         files = self.get_file_stats(path, encodings, stat_cache)
         headers_obj = self.get_headers(headers, files)
-        self.last_modified = parsedate(headers_obj["Last-Modified"])
+        self.last_modified = _parse_http_date(headers_obj["Last-Modified"])
         self.etag = headers_obj["ETag"]
         self.not_modified_response = self.get_not_modified_response(headers_obj)
         self.alternatives = self.get_alternatives(headers_obj, files)
@@ -207,12 +217,15 @@ class StaticFile:
     def get_response(self, method: str, request_headers: Mapping[str, str]) -> Response:
         if method not in {"GET", "HEAD"}:
             return NOT_ALLOWED_RESPONSE
-        if self.is_not_modified(request_headers):
-            return self.not_modified_response
         path, headers = self.get_path_and_headers(request_headers)
+        etag = self._get_header_value(headers, "ETag")
+        if self.is_not_modified(request_headers, etag=etag):
+            if etag == self.etag:
+                return self.not_modified_response
+            return self.get_not_modified_response(Headers([(k, v) for k, v in headers if v is not None]))
         file_handle = open(path, "rb") if method != "HEAD" else None
         range_header = request_headers.get("HTTP_RANGE")
-        if range_header and self.is_if_range_satisfied(request_headers):
+        if range_header and self.is_if_range_satisfied(request_headers, etag=etag):
             # If we can't interpret the Range request for any reason then
             # just ignore it and return the standard response (this
             # behaviour is allowed by the spec)
@@ -244,11 +257,14 @@ class StaticFile:
         """
         if method not in {"GET", "HEAD"}:
             return NOT_ALLOWED_RESPONSE
-        if self.is_not_modified(request_headers):
-            return self.not_modified_response
         path, headers = self.get_path_and_headers(request_headers)
+        etag = self._get_header_value(headers, "ETag")
+        if self.is_not_modified(request_headers, etag=etag):
+            if etag == self.etag:
+                return self.not_modified_response
+            return self.get_not_modified_response(Headers([(k, v) for k, v in headers if v is not None]))
         range_header = request_headers.get("HTTP_RANGE")
-        if range_header and self.is_if_range_satisfied(request_headers):
+        if range_header and self.is_if_range_satisfied(request_headers, etag=etag):
             # Range requests always require a real file handle. zerocopysend is the
             # only offload extension that supports slicing, so when it is advertised
             # we keep the raw (fd-backed) handle and annotate the response with the
@@ -478,7 +494,13 @@ class StaticFile:
         headers = Headers(headers_list)
         main_file = files[None]
         if len(files) > 1:
-            headers["Vary"] = "Accept-Encoding"
+            existing_vary = headers.get("Vary")
+            if existing_vary:
+                vary_tokens = [token.strip().lower() for token in existing_vary.split(",")]
+                if "accept-encoding" not in vary_tokens:
+                    headers["Vary"] = f"{existing_vary}, Accept-Encoding"
+            else:
+                headers["Vary"] = "Accept-Encoding"
         if "Last-Modified" not in headers:
             mtime = main_file.mtime
             # Not all filesystems report mtimes, and sometimes they report an
@@ -514,10 +536,22 @@ class StaticFile:
             headers["Content-Length"] = str(file_entry.size)
             if encoding:
                 headers["Content-Encoding"] = encoding
+                etag = headers.get("ETag")
+                if etag and etag.startswith('"') and etag.endswith('"'):
+                    headers["ETag"] = f'{etag[:-1]}-{encoding}"'
             alternatives.append((encoding, file_entry.path, share_headers(headers.items())))
         return alternatives
 
-    def is_not_modified(self, request_headers: Mapping[str, str]) -> bool:
+    @staticmethod
+    def _get_header_value(headers: list[tuple[str, str | None]], name: str) -> str | None:
+        name_lower = name.lower()
+        for key, value in headers:
+            if key.lower() == name_lower:
+                return value
+        return None
+
+    def is_not_modified(self, request_headers: Mapping[str, str], *, etag: str | None = None) -> bool:
+        target_etag = self.etag if etag is None else etag
         if_none_match = request_headers.get("HTTP_IF_NONE_MATCH")
         if if_none_match is not None:
             # RFC 9110 section 13.1.2: If-None-Match uses the weak comparison
@@ -528,11 +562,11 @@ class StaticFile:
             value = if_none_match[:_MAX_IF_NONE_MATCH_LENGTH].strip()
             if value == "*":
                 return True
-            if self.etag is None:
+            if target_etag is None:
                 return False
-            etag = self.etag.removeprefix("W/")
+            normalized_etag = target_etag.removeprefix("W/")
             for match in _IF_NONE_MATCH_TAG_RE.finditer(value):
-                if match.group().strip().removeprefix("W/") == etag:
+                if match.group().strip().removeprefix("W/") == normalized_etag:
                     return True
             return False
         if self.last_modified is None:
@@ -541,13 +575,14 @@ class StaticFile:
             last_requested = request_headers["HTTP_IF_MODIFIED_SINCE"]
         except KeyError:
             return False
-        last_requested_ts = parsedate(last_requested)
+        last_requested_ts = _parse_http_date(last_requested)
         if last_requested_ts is not None:
             return last_requested_ts >= self.last_modified
         return False
 
-    def is_if_range_satisfied(self, request_headers: Mapping[str, str]) -> bool:
+    def is_if_range_satisfied(self, request_headers: Mapping[str, str], *, etag: str | None = None) -> bool:
         # https://www.rfc-editor.org/rfc/rfc9110#section-13.1.5
+        target_etag = self.etag if etag is None else etag
         if_range = request_headers.get("HTTP_IF_RANGE")
         if if_range is None:
             return True
@@ -556,10 +591,10 @@ class StaticFile:
             # Weak entity tags never match
             return False
         if if_range.startswith('"'):
-            return if_range == self.etag
+            return if_range == target_etag
         if self.last_modified is None:
             return False
-        return parsedate(if_range) == self.last_modified
+        return _parse_http_date(if_range) == self.last_modified
 
     def get_path_and_headers(self, request_headers: Mapping[str, str]) -> tuple[str, list[tuple[str, str | None]]]:
         accepted = parse_accept_encoding(request_headers.get("HTTP_ACCEPT_ENCODING", ""))
@@ -593,12 +628,19 @@ class Redirect:
         self.response = Response(HTTPStatus.FOUND, [*self.headers, ("Location", self.location)], None)
 
     def get_response(self, method: str, request_headers: Mapping[str, str]) -> Response:
+        if method not in {"GET", "HEAD"}:
+            return NOT_ALLOWED_RESPONSE
         query_string = request_headers.get("QUERY_STRING")
         if not query_string:
             return self.response
+        try:
+            raw_query = query_string.encode("latin-1")
+        except UnicodeEncodeError:
+            raw_query = query_string.encode("utf-8")
+        safe_query = quote(raw_query, safe=":/?#[]@!$&'()*+,;=%")
         return Response(
             HTTPStatus.FOUND,
-            [*self.headers, ("Location", f"{self.location}?{query_string}")],
+            [*self.headers, ("Location", f"{self.location}?{safe_query}")],
             None,
         )
 

@@ -9,7 +9,7 @@ class MediaTypes:
     def __init__(self, *, extra_types: dict[str, str] | None = None) -> None:
         self.types_map = default_types()
         if extra_types is not None:
-            self.types_map.update(extra_types)
+            self.types_map.update({k.lower(): v for k, v in extra_types.items()})
 
     def get_type(self, path: str) -> str:
         name = os.path.basename(path).lower()

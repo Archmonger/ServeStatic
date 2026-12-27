@@ -4,6 +4,7 @@ Django system checks for ServeStatic configuration issues.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 from collections.abc import Iterable, Mapping
@@ -13,6 +14,7 @@ from typing import TYPE_CHECKING
 from django.conf import settings
 from django.core.checks import Error, register
 from django.core.checks import Warning as CheckWarning
+from django.utils.module_loading import import_string
 
 if TYPE_CHECKING:
     from django.apps import AppConfig
@@ -28,21 +30,22 @@ LEGACY_SERVESTATIC_APPS = {
     "servestatic.runserver_nostatic",
     "servestatic.runserver_nostatic.apps.ServeStaticRunserverNoStaticAliasConfig",
 }
+_UNSET = object()
 
 
 def _is_non_negative_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
-def _get_setting(name: str) -> object | None:
-    return getattr(settings, name, None)
+def _get_setting(name: str) -> object:
+    return getattr(settings, name, _UNSET)
 
 
 def _validate_type(
     name: str, *, expected: type[object] | tuple[type[object], ...], code: str, message: str
 ) -> list[Error]:
     value = _get_setting(name)
-    if value is None:
+    if value is _UNSET:
         return []
     return [] if isinstance(value, expected) else [Error(message, id=code)]
 
@@ -58,23 +61,23 @@ def _validate_bool_setting(name: str, code: str) -> list[Error]:
 
 def _validate_servestatic_root() -> list[Error]:
     value = _get_setting("SERVESTATIC_ROOT")
-    if value is None:
+    if value is _UNSET or value is None:
         return []
-    if isinstance(value, (str, os.PathLike)):
+    if isinstance(value, (str, os.PathLike)) and isinstance(os.fspath(value), str):
         return []
     return [Error("SERVESTATIC_ROOT must be a string path, os.PathLike, or None.", id="servestatic.E010")]
 
 
 def _validate_servestatic_max_age() -> list[Error]:
     value = _get_setting("SERVESTATIC_MAX_AGE")
-    if value is None or _is_non_negative_int(value):
+    if value is _UNSET or value is None or _is_non_negative_int(value):
         return []
     return [Error("SERVESTATIC_MAX_AGE must be a non-negative integer or None.", id="servestatic.E014")]
 
 
 def _validate_servestatic_index_file() -> list[Error]:
     value = _get_setting("SERVESTATIC_INDEX_FILE")
-    if value is None or isinstance(value, bool):
+    if value is _UNSET or value is None or isinstance(value, bool):
         return []
     if isinstance(value, str) and value:
         return []
@@ -88,7 +91,7 @@ def _validate_servestatic_index_file() -> list[Error]:
 
 def _validate_servestatic_mimetypes() -> list[Error]:
     value = _get_setting("SERVESTATIC_MIMETYPES")
-    if value is None:
+    if value is _UNSET or value is None:
         return []
     if not isinstance(value, Mapping):
         return [
@@ -104,14 +107,14 @@ def _validate_servestatic_mimetypes() -> list[Error]:
 
 def _validate_servestatic_charset() -> list[Error]:
     value = _get_setting("SERVESTATIC_CHARSET")
-    if value is None or (isinstance(value, str) and value):
+    if value is _UNSET or (isinstance(value, str) and value):
         return []
     return [Error("SERVESTATIC_CHARSET must be a non-empty string.", id="servestatic.E017")]
 
 
 def _validate_servestatic_skip_compress_extensions() -> list[Error]:
     value = _get_setting("SERVESTATIC_SKIP_COMPRESS_EXTENSIONS")
-    if value is None:
+    if value is _UNSET or value is None:
         return []
     if isinstance(value, (str, bytes, bytearray, memoryview)) or not isinstance(value, Iterable):
         return [Error("SERVESTATIC_SKIP_COMPRESS_EXTENSIONS must be an iterable of strings.", id="servestatic.E019")]
@@ -125,7 +128,7 @@ def _validate_servestatic_skip_compress_extensions() -> list[Error]:
 
 def _validate_servestatic_zstd_dictionary() -> list[Error]:
     value = _get_setting("SERVESTATIC_ZSTD_DICTIONARY")
-    if value is None:
+    if value is _UNSET or value is None:
         return []
     if isinstance(value, (str, os.PathLike, bytes, bytearray, memoryview)):
         return []
@@ -141,7 +144,7 @@ def _validate_servestatic_zstd_dictionary() -> list[Error]:
 
 def _validate_servestatic_zstd_level() -> list[Error]:
     value = _get_setting("SERVESTATIC_ZSTD_LEVEL")
-    if value is None:
+    if value is _UNSET or value is None:
         return []
     if isinstance(value, int) and not isinstance(value, bool):
         return []
@@ -150,14 +153,14 @@ def _validate_servestatic_zstd_level() -> list[Error]:
 
 def _validate_servestatic_add_headers_function() -> list[Error]:
     value = _get_setting("SERVESTATIC_ADD_HEADERS_FUNCTION")
-    if value is None or callable(value):
+    if value is _UNSET or value is None or callable(value):
         return []
     return [Error("SERVESTATIC_ADD_HEADERS_FUNCTION must be callable or None.", id="servestatic.E024")]
 
 
 def _validate_servestatic_immutable_file_test() -> list[Error]:
     value = _get_setting("SERVESTATIC_IMMUTABLE_FILE_TEST")
-    if value is None or callable(value):
+    if value is _UNSET or value is None or callable(value):
         return []
     if isinstance(value, str):
         try:
@@ -170,9 +173,20 @@ def _validate_servestatic_immutable_file_test() -> list[Error]:
 
 def _validate_servestatic_static_prefix() -> list[Error]:
     value = _get_setting("SERVESTATIC_STATIC_PREFIX")
-    if value is None or isinstance(value, str):
+    if value is _UNSET or value is None or isinstance(value, str):
         return []
     return [Error("SERVESTATIC_STATIC_PREFIX must be a string or None.", id="servestatic.E026")]
+
+
+def _is_servestatic_middleware(path: str) -> bool:
+    if path == SERVESTATIC_MIDDLEWARE:
+        return True
+    with contextlib.suppress(ImportError):
+        from servestatic.middleware import ServeStaticMiddleware
+
+        cls = import_string(path)
+        return isinstance(cls, type) and issubclass(cls, ServeStaticMiddleware)
+    return False
 
 
 @register()
@@ -182,10 +196,13 @@ def check_middleware_configuration(
 ) -> list[Error]:
     middleware = list(getattr(settings, "MIDDLEWARE", []))
 
-    if SERVESTATIC_MIDDLEWARE not in middleware or GZIP_MIDDLEWARE not in middleware:
+    if GZIP_MIDDLEWARE not in middleware:
+        return []
+    servestatic_index = next((idx for idx, entry in enumerate(middleware) if _is_servestatic_middleware(entry)), None)
+    if servestatic_index is None:
         return []
 
-    if middleware.index(SERVESTATIC_MIDDLEWARE) < middleware.index(GZIP_MIDDLEWARE):
+    if servestatic_index < middleware.index(GZIP_MIDDLEWARE):
         return []
 
     return [

@@ -55,6 +55,7 @@ class ManifestHashGenerator:
         Process a single file: hash it, copy to hashed name.
         Returns tuple of (relative_original_path, relative_hashed_path).
         """
+        path = path.resolve()
         rel_path = path.relative_to(self.root).as_posix()
         hashed_name_full = get_hashed_name(path)
         hashed_path = Path(hashed_name_full)

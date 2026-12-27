@@ -41,10 +41,15 @@ class FileServerWSGI:
         self.static_file = static_file
 
     def __call__(self, environ: WSGIEnvironment, start_response: StartResponse) -> Iterable[bytes]:
-        response = self.static_file.get_response(environ["REQUEST_METHOD"], environ)
+        response = self.static_file.get_response(environ.get("REQUEST_METHOD", ""), environ)
         status_line = f"{response.status} {response.status.phrase}"
         headers = [(key, value) for key, value in response.headers if value is not None]
-        start_response(status_line, headers)
+        try:
+            start_response(status_line, headers)
+        except BaseException:
+            if response.file is not None:
+                response.file.close()
+            raise
         if response.file is not None:
             # Try to use a more efficient transmit method, if available
             file_wrapper = environ.get("wsgi.file_wrapper", FileWrapper)
@@ -59,4 +64,6 @@ class NotFoundWSGI:
         status = "404 Not Found"
         headers = [("Content-Type", "text/plain; charset=utf-8")]
         start_response(status, headers)
+        if environ.get("REQUEST_METHOD") == "HEAD":
+            return []
         return [b"Not Found"]

@@ -17,6 +17,25 @@ Don't forget to remove deprecated code on each major release!
 
 - A `Range: bytes=-0` request, which asks for a zero-length suffix, now returns `416 Range Not Satisfiable` instead of serving the whole file with `206 Partial Content`.
 - Byte-range parsing now requires ASCII decimal digits per RFC 9110 instead of accepting Python `int()` syntax such as signs, underscores, internal spaces, or non-ASCII digits (for example `bytes=--1` or `bytes=-+0`); malformed `Range` headers are ignored and served as `200 OK`.
+- `ServeStaticBase` now avoids registering an empty-string redirect key for a root `index_file`, handles prefix-root redirects consistently in `autorefresh=True` mode, and promotes re-added `(root, prefix)` entries to the front of `directories`.
+- `scantree()` now skips broken, looping, or unreadable symlinks instead of crashing startup, and `MediaTypes` normalizes `extra_types` keys to lowercase so mixed-case custom filenames and extensions match.
+- `parse_accept_encoding()` now rejects empty content codings and non-RFC-9110 `qvalue` strings.
+- Fixed file descriptor and thread-pool cleanup bugs in `AsyncFile`, `AsyncFileIterator`, `AsyncToSyncIterator`, `FileServerASGI` (`zerocopysend`), and `FileServerWSGI` (idempotent `close()`, loop-agnostic execution across event loops, Trio cancel-shielded `close()`, closing async generators on early sync exit, and closing handles on send/`start_response` errors or `response.close()`).
+- `StaticFile` now merges `Vary: Accept-Encoding` with existing `Vary` values instead of overwriting them, assigns distinct strong ETags per compressed representation (so `If-None-Match` and `If-Range` match per encoding), and ignores malformed `If-Modified-Since` dates.
+- `Redirect` now enforces `GET`/`HEAD` (`405 Method Not Allowed` for other methods).
+- `ServeStaticASGI` and `FileServerASGI` now comma-join duplicate request headers, strip `scope["root_path"]` before static file lookup, preserve underscores in custom response header names, and omit bodies on `HEAD` in `NotFoundASGI` (with the same `HEAD` fix in `NotFoundWSGI`, plus safe `REQUEST_METHOD` lookup in `FileServerWSGI`).
+- `ServeStaticMiddleware` now honours an injected `settings` object for `SERVESTATIC_KEEP_ONLY_HASHED_FILES`, `DEBUG`, and `STATIC_URL`.
+- `Compressor.write_data()` now writes compressed variants atomically via a temporary file, preserves source file permissions and nanosecond `mtime`, matches `.css`/`.js` minification case-insensitively, and `compress.main()` now rejects nonexistent root directories.
+- The `servestatic` CLI now rejects destinations inside the source directory, validates `Compressor` configuration before mutating the destination, and skips generated `.gz`/`.br`/`.zstd` variants when scanning for hashing/manifest generation on incremental re-runs.
+- `CompressedStaticFilesStorage`, `CompressedManifestStaticFilesStorage`, and `ManifestHashGenerator` now handle non-normalized relative paths, preserve subclass `manifest_strict = False`, use storage `base_location` in `stat_static_root()`, clean up `_new_files` tracking on errors, preserve exception `__notes__` and guard non-string `ValueError` arguments in `make_helpful_exception()`, and support a symlink `STATIC_ROOT`.
+- Django system checks now distinguish unset settings from explicit `None` (flagging `SERVESTATIC_CHARSET=None` and `SERVESTATIC_AUTOREFRESH=None`), reject `bytes`-returning `os.PathLike` in `SERVESTATIC_ROOT`, and detect `ServeStaticMiddleware` subclasses in `servestatic.E001`.
+- Legacy `servestatic.runserver_nostatic` now sets `default = True` on its `AppConfig` (so deprecation warnings and system checks run) and preserves `django.contrib.staticfiles` `runserver` inheritance.
+
+### Security
+
+- Enforced `path_within_root` on compressed `.gz`/`.br`/`.zstd` variants and `index_file` targets so `allow_unsafe_symlinks=False` cannot be bypassed via symlink variants or index files.
+- Rejected leading `//` paths in `url_is_canonical()` so POSIX `normpath` double-slash paths cannot bypass canonical path checks.
+- Sanitized `QUERY_STRING` when building `Location` headers in `Redirect.get_response()` to prevent CRLF header injection, non-ASCII header bytes, and Django `BadHeaderError` crashes.
 
 ## [4.5.1] - 2026-12-01
 

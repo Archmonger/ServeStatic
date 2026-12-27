@@ -10,6 +10,7 @@ from servestatic.apps import ServeStaticConfig
 class ServeStaticRunserverNoStaticAliasConfig(ServeStaticConfig):
     name = "servestatic.runserver_nostatic"
     label = "servestatic_runserver_nostatic"
+    default = True
 
     def ready(self) -> None:
         super().ready()

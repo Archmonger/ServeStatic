@@ -128,6 +128,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"Source directory '{src_path}' does not exist.")
     if src_path == dest_path:
         parser.error("Source and destination directories cannot be the same.")
+    if dest_path.is_relative_to(src_path):
+        parser.error("Destination directory cannot be inside the source directory.")
 
     existing_manifest_data = {}
     existing_manifest_paths = {}
@@ -147,6 +149,23 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"Failed to read existing manifest: {e}")
 
     log = (lambda _: None) if args.quiet else print
+
+    compressor = (
+        Compressor(
+            use_gzip=args.use_gzip,
+            use_brotli=args.use_brotli,
+            use_zstd=args.use_zstd,
+            zstd_dict=args.zstd_dict,
+            zstd_dict_is_raw=args.zstd_dict_raw,
+            zstd_level=args.zstd_level,
+            minify=args.minify,
+            quiet=args.quiet,
+            log=log,
+            # We explicitly rely on the compressor class's default extension exclusion filter
+        )
+        if args.compress
+        else None
+    )
 
     def is_excluded(path: Path) -> bool:
         if not args.exclude:
@@ -173,10 +192,16 @@ def main(argv: list[str] | None = None) -> int:
     excluded_files = []
     # Using os.walk for efficiency
     for dirpath, _dirs, files in os.walk(dest_path):
+        file_set = set(files)
         for filename in files:
             p = Path(dirpath) / filename
             # Skip manifest itself if it exists (though usually created later)
             if p.name == "staticfiles.json":
+                continue
+            # Skip generated compressed variants whose uncompressed counterpart exists
+            if any(
+                filename.endswith(suffix) and filename[: -len(suffix)] in file_set for suffix in (".gz", ".br", ".zstd")
+            ):
                 continue
 
             # Check exclusions
@@ -240,7 +265,7 @@ def main(argv: list[str] | None = None) -> int:
         # Re-scanning dest seems safest to catch all generated artifacts before compression.
 
     # 3. Compression
-    if args.compress:
+    if compressor is not None:
         log("Compressing files...")
         # Re-scan in case hashing added files or removed them.
         files_to_compress = []
@@ -254,19 +279,6 @@ def main(argv: list[str] | None = None) -> int:
                 if is_excluded(p):
                     continue
                 files_to_compress.append(p)
-
-        compressor = Compressor(
-            use_gzip=args.use_gzip,
-            use_brotli=args.use_brotli,
-            use_zstd=args.use_zstd,
-            zstd_dict=args.zstd_dict,
-            zstd_dict_is_raw=args.zstd_dict_raw,
-            zstd_level=args.zstd_level,
-            minify=args.minify,
-            quiet=args.quiet,
-            log=log,
-            # We explicitly rely on the compressor class's default extension exclusion filter
-        )
 
         with ThreadPoolExecutor() as executor:
             # Check if it's worth compressing based on extension (images, zip, etc)

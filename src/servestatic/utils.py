@@ -6,6 +6,7 @@ import contextlib
 import functools
 import importlib
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Concatenate, ParamSpec, TypeVar, cast
@@ -85,6 +86,9 @@ def ensure_leading_trailing_slash(path: str | None) -> str:
 # https://www.rfc-editor.org/rfc/rfc9110#section-8.4.1.3
 CODING_ALIASES = MappingProxyType({"x-gzip": "gzip"})
 
+# RFC 9110 section 12.4.2: qvalue = ( "0" [ "." 0*3DIGIT ] ) / ( "1" [ "." 0*3("0") ] )
+_QVALUE_RE = re.compile(r"^(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)$")
+
 
 def parse_accept_encoding(header: str) -> Mapping[str, float]:
     """
@@ -127,12 +131,14 @@ def _parse_accept_encoding_part(part: str) -> tuple[str, float] | None:
 
     coding, params = part.split(";", 1)
     coding = coding.strip()
+    if not coding:
+        return None
     params = params.strip()
     if params.startswith("q="):
-        try:
-            quality = float(params[2:])
-        except ValueError:
+        qvalue_str = params[2:]
+        if not _QVALUE_RE.match(qvalue_str):
             return None
+        quality = float(qvalue_str)
         if 0 < quality <= 1:
             return CODING_ALIASES.get(coding, coding), quality
 
@@ -144,10 +150,13 @@ def scantree(root: str | PathLike[str]) -> Iterator[tuple[str, os.stat_result]]:
     Recurse the given directory yielding (pathname, os.stat(pathname)) pairs
     """
     for entry in os.scandir(root):
-        if entry.is_dir():
-            yield from scantree(entry.path)
-        else:
-            yield entry.path, entry.stat()
+        try:
+            if entry.is_dir():
+                yield from scantree(entry.path)
+            else:
+                yield entry.path, entry.stat()
+        except OSError:
+            continue
 
 
 def stat_files(paths: Iterable[str]) -> dict[str, os.stat_result]:
@@ -177,6 +186,7 @@ class AsyncToSyncIterator:
         thread_executor = concurrent.futures.ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="ServeStatic-AsyncFile-Runtime"
         )
+        generator = None
         try:
             # Convert from async to sync by stepping through the async iterator and yielding
             # the result of each step.
@@ -185,6 +195,16 @@ class AsyncToSyncIterator:
                 while True:
                     yield thread_executor.submit(loop.run_until_complete, generator.__anext__()).result()
         finally:
+            aclose = getattr(generator, "aclose", None)
+            if aclose is not None:
+                with contextlib.suppress(Exception):
+                    try:
+                        asyncio.get_running_loop()
+                    except RuntimeError:
+                        loop.run_until_complete(aclose())
+                    else:
+                        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as close_executor:
+                            close_executor.submit(loop.run_until_complete, aclose()).result()
             loop.close()
             thread_executor.shutdown(wait=True)
 
@@ -235,7 +255,6 @@ class AsyncFile:
             closefd,
             opener,
         )
-        self.loop: asyncio.AbstractEventLoop | None = None
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ServeStatic-AsyncFile")
         self.file_obj: IOBase | None = cast("IOBase | None", None)
         self.closed = False
@@ -256,14 +275,30 @@ class AsyncFile:
             # Under trio there is no asyncio loop; offload via trio's thread pool.
             trio = importlib.import_module("trio")
             return await trio.to_thread.run_sync(func, *args)
-        if self.loop is None:
-            self.loop = asyncio.get_running_loop()
-        return await self.loop.run_in_executor(self.executor, func, *args)
+        return await asyncio.get_running_loop().run_in_executor(self.executor, func, *args)
 
     async def close(self) -> None:
         self.closed = True
-        if self.file_obj is not None:
-            await self._execute(self.file_obj.close)
+        file_obj = self.file_obj
+        self.file_obj = None
+        try:
+            if file_obj is not None:
+                if current_async_library() == "trio":
+                    trio = importlib.import_module("trio")
+                    with trio.CancelScope(shield=True):
+                        await trio.to_thread.run_sync(file_obj.close)
+                else:
+                    await self._execute(file_obj.close)
+        finally:
+            self._shutdown_executor()
+
+    def _close_sync(self) -> None:
+        self.closed = True
+        file_obj = self.file_obj
+        self.file_obj = None
+        if file_obj is not None:
+            with contextlib.suppress(Exception):
+                file_obj.close()
         self._shutdown_executor()
 
     @open_lazy
@@ -288,7 +323,7 @@ class AsyncFile:
         await self.close()
 
     def __del__(self) -> None:
-        self._shutdown_executor()
+        self._close_sync()
 
 
 class EmptyAsyncIterator:
@@ -315,3 +350,9 @@ class AsyncFileIterator:
                 if not chunk:
                     break
                 yield chunk
+
+    def close(self) -> None:
+        if isinstance(self.async_file, AsyncFile):
+            self.async_file._close_sync()
+        else:
+            self.async_file.fileobj._close_sync()

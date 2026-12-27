@@ -87,6 +87,7 @@ class ServeStaticMiddleware(ServeStaticBase):
             )
 
         self.get_response = cast("GetResponseCallable", get_response)
+        self._settings = settings
         autorefresh = getattr(settings, "SERVESTATIC_AUTOREFRESH", debug)
         max_age = getattr(settings, "SERVESTATIC_MAX_AGE", 0 if debug else 60)
         allow_all_origins = getattr(settings, "SERVESTATIC_ALLOW_ALL_ORIGINS", True)
@@ -107,7 +108,7 @@ class ServeStaticMiddleware(ServeStaticBase):
         )
         self.static_prefix: str = getattr(settings, "SERVESTATIC_STATIC_PREFIX", self.default_static_prefix(settings))
         self.static_root = getattr(settings, "STATIC_ROOT", None)
-        self.keep_only_hashed_files = getattr(django_settings, "SERVESTATIC_KEEP_ONLY_HASHED_FILES", False)
+        self.keep_only_hashed_files = getattr(settings, "SERVESTATIC_KEEP_ONLY_HASHED_FILES", False)
         root = getattr(settings, "SERVESTATIC_ROOT", None)
 
         super().__init__(
@@ -161,11 +162,11 @@ class ServeStaticMiddleware(ServeStaticBase):
         if static_file is not None:
             return await self.aserve(static_file, request)
 
-        if django_settings.DEBUG and request.path.startswith(django_settings.STATIC_URL):
+        if self._settings.DEBUG and request.path.startswith(self._settings.STATIC_URL):
             current_finders = finders.get_finders()
             app_dirs = [storage.location for finder in current_finders for storage in finder.storages.values()]  # pyright: ignore [reportAttributeAccessIssue]
             app_dirs = "\n• ".join(sorted(app_dirs))
-            missing_path = request.path.removeprefix(django_settings.STATIC_URL)
+            missing_path = request.path.removeprefix(self._settings.STATIC_URL)
             msg = f"ServeStatic did not find the file '{missing_path}' within the following paths:\n• {app_dirs}"
             raise MissingFileError(msg)
 
