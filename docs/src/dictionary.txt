@@ -57,3 +57,5 @@ codings
 qvalue
 qvalues
 validators
+precompressed
+symlinked
