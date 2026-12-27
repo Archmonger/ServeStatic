@@ -24,7 +24,8 @@ Don't forget to remove deprecated code on each major release!
 - `StaticFile` now merges `Vary: Accept-Encoding` with existing `Vary` values instead of overwriting them, assigns distinct strong ETags per compressed representation (so `If-None-Match` and `If-Range` match per encoding), and ignores malformed `If-Modified-Since` dates.
 - `Redirect` now enforces `GET`/`HEAD` (`405 Method Not Allowed` for other methods).
 - `ServeStaticASGI` and `FileServerASGI` now comma-join duplicate request headers, strip `scope["root_path"]` before static file lookup, preserve underscores in custom response header names, and omit bodies on `HEAD` in `NotFoundASGI` (with the same `HEAD` fix in `NotFoundWSGI`, plus safe `REQUEST_METHOD` lookup in `FileServerWSGI`).
-- `ServeStaticMiddleware` now honours an injected `settings` object for `SERVESTATIC_KEEP_ONLY_HASHED_FILES`, `DEBUG`, and `STATIC_URL`.
+- `ServeStaticMiddleware` now honours an injected `settings` object for `SERVESTATIC_KEEP_ONLY_HASHED_FILES`, `DEBUG`, and `STATIC_URL`, and registers prefixed `STATICFILES_DIRS` storages under their scoped URL prefix instead of exposing them at the bare static root in `autorefresh=True` mode.
+- `FileServerASGI` now closes opened file handles and async file executors if sending `http.response.start` fails, and the `servestatic` CLI rejects `--clear` when the source directory is inside the destination directory.
 - `Compressor.write_data()` now writes compressed variants atomically via a temporary file, preserves source file permissions and nanosecond `mtime`, matches `.css`/`.js` minification case-insensitively, and `compress.main()` now rejects nonexistent root directories.
 - The `servestatic` CLI now rejects destinations inside the source directory, validates `Compressor` configuration before mutating the destination, and skips previously generated `.gz`/`.br`/`.zstd` variants when scanning for hashing/manifest generation on incremental re-runs while still hashing and adding source-shipped precompressed assets present in the source tree.
 - `CompressedStaticFilesStorage`, `CompressedManifestStaticFilesStorage`, and `ManifestHashGenerator` now handle non-normalized relative paths, preserve subclass `manifest_strict = False`, use storage `base_location` in `stat_static_root()`, clean up `_new_files` tracking on errors, preserve exception `__notes__` and guard non-string `ValueError` arguments in `make_helpful_exception()`, support a symlink `STATIC_ROOT`, and preserve symlinked file aliases when hashing.
@@ -33,8 +34,11 @@ Don't forget to remove deprecated code on each major release!
 
 ### Security
 
-- Enforced `path_within_root` on compressed `.gz`/`.br`/`.zstd` variants and `index_file` targets so `allow_unsafe_symlinks=False` cannot be bypassed via symlink variants or index files.
-- Rejected leading `//` paths in `url_is_canonical()` so POSIX `normpath` double-slash paths cannot bypass canonical path checks.
+- Enforced `path_within_root` on compressed `.gz`/`.br`/`.zstd` variants and `index_file` targets so `allow_unsafe_symlinks=False` cannot be bypassed via symlink variants or index files, and selected the most specific prefix-matching root in `_find_root_for_path()` so broader outer roots cannot relax symlink containment for nested inner roots.
+- Rejected leading `//` and NUL-byte (`\x00`) paths in `url_is_canonical()`, and matched compressed `.gz`/`.br`/`.zstd` suffixes case-insensitively in `is_compressed_variant()` to prevent direct variant access on case-insensitive file systems.
+- Hardened `_parse_http_date()` to cap header length and catch UTC conversion `OverflowError` on extreme timezone offsets (such as `Fri, 31 Dec 9999 23:59:59 -0100`), preventing unauthenticated DoS crashes via `If-Modified-Since` or `If-Range`.
+- Stopped `ServeStaticMiddleware.candidate_paths_for_url()` from double percent-decoding `request.path_info` via `url2pathname()`, preventing `SuspiciousFileOperation` crashes and non-canonical URL matching while preserving Windows separator normalization.
+- Added ancestor cycle tracking and root-containment filtering to `scantree()` during startup scans so directory symlink cycles and out-of-root directory symlinks cannot hang startup or traverse outside the static root.
 - Sanitized `QUERY_STRING` when building `Location` headers in `Redirect.get_response()` to prevent CRLF header injection, non-ASCII header bytes, and Django `BadHeaderError` crashes; valid percent-encoded sequences are preserved while stray `%`, `#`, and brackets are percent-encoded.
 
 ## [4.5.1] - 2026-12-01

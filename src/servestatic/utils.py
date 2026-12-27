@@ -145,14 +145,30 @@ def _parse_accept_encoding_part(part: str) -> tuple[str, float] | None:
     return None
 
 
-def scantree(root: str | PathLike[str]) -> Iterator[tuple[str, os.stat_result]]:
+def scantree(
+    root: str | PathLike[str],
+    *,
+    should_descend: Callable[[str], bool] | None = None,
+    _ancestors: frozenset[str] | None = None,
+) -> Iterator[tuple[str, os.stat_result]]:
     """
     Recurse the given directory yielding (pathname, os.stat(pathname)) pairs
     """
+    if _ancestors is None:
+        _ancestors = frozenset({os.path.normcase(os.path.realpath(root))})
     for entry in os.scandir(root):
         try:
             if entry.is_dir():
-                yield from scantree(entry.path)
+                if should_descend is not None and not should_descend(entry.path):
+                    continue
+                real_dir = os.path.normcase(os.path.realpath(entry.path))
+                if real_dir in _ancestors:
+                    continue
+                yield from scantree(
+                    entry.path,
+                    should_descend=should_descend,
+                    _ancestors=_ancestors | {real_dir},
+                )
             else:
                 yield entry.path, entry.stat()
         except OSError:

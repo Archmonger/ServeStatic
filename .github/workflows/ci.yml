@@ -141,6 +141,28 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  security-probe:
+    name: Security Probe
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    needs:
+      - lint-python
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python 3.x
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+          cache: "pip"
+      - name: Install uv
+        run: |
+          pip3 --quiet install --upgrade uv
+          uv --version
+      - name: Run security probe
+        run: |
+          uv run --with-editable . scripts/security_probe.py
+
   coverage-python:
     name: Check Python Coverage
     runs-on: ubuntu-latest
@@ -221,6 +243,7 @@ jobs:
       - build-python
       - coverage-python
       - publish-docs
+      - security-probe
     steps:
       - uses: actions/checkout@v4
         with:

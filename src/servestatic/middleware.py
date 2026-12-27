@@ -8,7 +8,6 @@ from inspect import iscoroutinefunction
 from posixpath import basename, normpath
 from typing import cast
 from urllib.parse import urlparse
-from urllib.request import url2pathname
 
 from asgiref.sync import markcoroutinefunction
 from django.conf import LazySettings
@@ -18,6 +17,7 @@ from django.contrib.staticfiles.storage import (
     ManifestStaticFilesStorage,
     staticfiles_storage,
 )
+from django.core.exceptions import SuspiciousFileOperation
 from django.http import FileResponse, HttpRequest, HttpResponseBase
 
 from servestatic.responders import AsyncSlicedFile, MissingFileError, Redirect, StaticFile
@@ -192,15 +192,14 @@ class ServeStaticMiddleware(ServeStaticBase):
         for finder in finders.get_finders():
             for path, storage in finder.list(None):
                 prefix = (getattr(storage, "prefix", None) or "").strip("/")
+                storage_prefix = f"{self.static_prefix}{prefix}/" if prefix else self.static_prefix
                 url = "".join((
-                    self.static_prefix,
-                    prefix,
-                    "/" if prefix else "",
+                    storage_prefix,
                     path.replace("\\", "/"),
                 ))
                 # Use setdefault as only first matching file should be used
                 files.setdefault(url, (storage.path(path), getattr(storage, "location", None)))
-                self.insert_directory(storage.location, self.static_prefix)
+                self.insert_directory(storage.location, storage_prefix)
 
         stat_cache = stat_files([path for path, _root in files.values()])
         for url, (path, root) in files.items():
@@ -244,11 +243,12 @@ class ServeStaticMiddleware(ServeStaticBase):
     def candidate_paths_for_url(self, url: str) -> Iterator[str]:
         if self.use_finders and url.startswith(self.static_prefix):
             relative_url = url[len(self.static_prefix) :]
-            path = url2pathname(relative_url)
-            normalized_path = normpath(path).lstrip("/")
-            path = finders.find(normalized_path)
-            if path and finder_path_is_allowed(self.directories, url, path, self.path_within_root):
-                yield path
+            normalized_path = normpath(relative_url).lstrip("/")
+            finder_path = normalized_path.replace("/", os.sep)
+            with contextlib.suppress(SuspiciousFileOperation):
+                path = finders.find(finder_path)
+                if path and finder_path_is_allowed(self.directories, url, path, self.path_within_root):
+                    yield path
         yield from super().candidate_paths_for_url(url)
 
     def immutable_file_test(self, path: str, url: str) -> bool:

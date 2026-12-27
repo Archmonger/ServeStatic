@@ -6,7 +6,8 @@ from asgiref.compatibility import guarantee_single_callable
 from asgiref.typing import HTTPResponseBodyEvent, HTTPResponseStartEvent
 
 from servestatic.base import ServeStaticBase
-from servestatic.utils import get_block_size, run_async_in_thread
+from servestatic.responders import AsyncSlicedFile
+from servestatic.utils import AsyncFile, get_block_size, run_async_in_thread
 
 if TYPE_CHECKING:
     from asgiref.typing import (
@@ -17,8 +18,7 @@ if TYPE_CHECKING:
         Scope,
     )
 
-    from servestatic.responders import AsyncSlicedFile, Redirect, StaticFile
-    from servestatic.utils import AsyncFile
+    from servestatic.responders import Redirect, StaticFile
 
 
 class ServeStaticASGI(ServeStaticBase):
@@ -90,20 +90,28 @@ class FileServerASGI:
             scope["method"], wsgi_headers, pathsend=pathsend_supported, zerocopysend=zerocopysend_supported
         )
 
-        # Start a new HTTP response for the file
-        await send(
-            HTTPResponseStartEvent(
-                type="http.response.start",
-                status=int(response.status),
-                headers=[
-                    # Convert headers back to ASGI spec
-                    (key.lower().encode("latin-1"), value.encode("latin-1"))
-                    for key, value in response.headers
-                    if value is not None
-                ],
-                trailers=False,
+        try:
+            # Start a new HTTP response for the file
+            await send(
+                HTTPResponseStartEvent(
+                    type="http.response.start",
+                    status=int(response.status),
+                    headers=[
+                        # Convert headers back to ASGI spec
+                        (key.lower().encode("latin-1"), value.encode("latin-1"))
+                        for key, value in response.headers
+                        if value is not None
+                    ],
+                    trailers=False,
+                )
             )
-        )
+        except BaseException:
+            if response.file is not None:
+                if isinstance(response.file, (AsyncFile, AsyncSlicedFile)):
+                    await response.file.close()
+                else:
+                    response.file.close()
+            raise
 
         # A pathsend response has no body streamed by us: the server sends the
         # file located at `response.path` (a full-file send only).

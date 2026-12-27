@@ -130,6 +130,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("Source and destination directories cannot be the same.")
     if dest_path.is_relative_to(src_path):
         parser.error("Destination directory cannot be inside the source directory.")
+    if args.clear and src_path.is_relative_to(dest_path):
+        parser.error("Cannot use --clear when the source directory is inside the destination directory.")
 
     existing_manifest_data = {}
     existing_manifest_paths = {}
