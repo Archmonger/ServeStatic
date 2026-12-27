@@ -7,8 +7,8 @@ import os
 import stat
 import sys
 from http import HTTPStatus
-from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 import pytest
 import trio
@@ -28,6 +28,9 @@ from servestatic.runserver_nostatic.apps import ServeStaticRunserverNoStaticAlia
 from servestatic.storage import CompressedManifestStaticFilesStorage, CompressedStaticFilesStorage
 from servestatic.utils import AsyncFile, AsyncFileIterator, AsyncToSyncIterator, parse_accept_encoding, scantree
 from servestatic.wsgi import FileServerWSGI, NotFoundWSGI
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 class _CustomServeStaticMiddleware(ServeStaticMiddleware):
@@ -86,10 +89,10 @@ async def _asgi_call(
         scope["extensions"] = extensions
     events: list[dict[str, object]] = []
 
-    async def receive():
+    async def receive():  # noqa: RUF029
         return {"type": "http.request", "body": b"", "more_body": False}
 
-    async def send(event):
+    async def send(event):  # noqa: RUF029
         events.append(event)
 
     await app(scope, receive, send)
@@ -237,6 +240,7 @@ def test_async_to_sync_iterator_closes_generator_on_early_stop(tmp_path: Path):
 
     # Also cover early close when called from inside a running asyncio loop
     async def run_inside_loop():
+        await asyncio.sleep(0)
         af_in_loop = AsyncFile(f, "rb")
         it_in_loop = iter(AsyncToSyncIterator(AsyncFileIterator(af_in_loop)))
         next(it_in_loop)
@@ -462,12 +466,13 @@ def test_asgi_zerocopysend_closes_file_on_send_error(tmp_path: Path):
     app = ServeStaticASGI(None, root=tmp_path)
     opened_files = []
 
-    async def failing_send(event):
+    async def failing_send(event):  # noqa: RUF029
         if event["type"] == "http.response.zerocopysend":
             opened_files.append(event["file"])
-            raise ConnectionResetError("client disconnected")
+            msg = "client disconnected"
+            raise ConnectionResetError(msg)
 
-    async def receive():
+    async def receive():  # noqa: RUF029
         return {"type": "http.request", "body": b"", "more_body": False}
 
     scope = {
@@ -499,7 +504,8 @@ def test_wsgi_closes_file_on_start_response_error_and_not_found_head(tmp_path: P
             return resp
 
     def bad_start_response(status, headers, exc_info=None):
-        raise RuntimeError("start_response failed")
+        msg = "start_response failed"
+        raise RuntimeError(msg)
 
     # GET (response.file is not None)
     with pytest.raises(RuntimeError, match="start_response failed"):
@@ -518,7 +524,7 @@ def test_wsgi_closes_file_on_start_response_error_and_not_found_head(tmp_path: P
 
 
 def test_middleware_honors_injected_settings_and_closes_async_file_response(tmp_path: Path):
-    async def dummy_get_response(request):
+    async def dummy_get_response(request):  # noqa: RUF029
         return None
 
     injected = SimpleNamespace(
@@ -620,7 +626,8 @@ def test_compress_main_nonexistent_root_and_case_minify_and_atomic_write(tmp_pat
 
     # Simulated write failure cleans up temp file and leaves no partial output
     def boom_replace(src_p, dst_p):
-        raise OSError("disk full")
+        msg = "disk full"
+        raise OSError(msg)
 
     monkeypatch.setattr(os, "replace", boom_replace)
     partial_target = tmp_path / "atomic.css"
@@ -675,7 +682,8 @@ def test_storage_and_manifest_hash_fixes(tmp_path: Path):
     # 5. _new_files cleaned up when post_process_with_compression raises
     def failing_iter():
         yield ("a.css", "a.123.css", True)
-        raise RuntimeError("boom")
+        msg = "boom"
+        raise RuntimeError(msg)
 
     with pytest.raises(RuntimeError, match="boom"):
         list(s2.post_process_with_compression(failing_iter()))
