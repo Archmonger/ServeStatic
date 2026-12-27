@@ -106,7 +106,7 @@ class ServeStaticBase:
     def update_files_dictionary(self, root: str, prefix: str) -> None:
         # Build a mapping from paths to the results of `os.stat` calls
         # so we only have to touch the filesystem once
-        stat_cache = dict(scantree(root))
+        stat_cache = dict(scantree(root, should_descend=lambda path: self.path_within_root(root, path)))
         for path in stat_cache:
             relative_path = path[len(root) :]
             relative_url = relative_path.replace("\\", "/")
@@ -142,14 +142,28 @@ class ServeStaticBase:
             return
         for path in self.candidate_paths_for_url(url):
             with contextlib.suppress(MissingFileError):
-                return self.find_file_at_path(path, url, root=self._find_root_for_path(path))
+                return self.find_file_at_path(path, url, root=self._find_root_for_path(path, url=url))
         return None
 
-    def _find_root_for_path(self, path: str) -> str | None:
-        for root, _prefix in self.directories:
+    def _find_root_for_path(self, path: str, url: str | None = None) -> str | None:
+        matching_roots: list[str] = []
+        for root, prefix in self.directories:
+            if url is not None and not (
+                url.startswith(prefix) or (self.index_file is not None and prefix != "/" and url == prefix.rstrip("/"))
+            ):
+                continue
             if self.path_within_root(root, path):
-                return root
-        return None
+                matching_roots.append(root)
+        if not matching_roots:
+            return None
+        # Choose the most specific (deepest) matching root so a broader outer
+        # root cannot relax containment checks for a nested inner root.
+        return max(
+            matching_roots,
+            key=lambda r: len(os.path.normpath(r))
+            if getattr(self, "allow_unsafe_symlinks", False)
+            else len(os.path.realpath(r)),
+        )
 
     def candidate_paths_for_url(self, url: str) -> Iterator[str]:
         for root, prefix in self.directories:
@@ -202,7 +216,7 @@ class ServeStaticBase:
                     raise MissingFileError(path)
                 return self.get_static_file(path, url, root=root)
             if url.endswith(f"/{self.index_file}"):
-                if os.path.isfile(path):
+                if (not root or self.path_within_root(root, path)) and os.path.isfile(path):
                     return self.redirect(url, url[: -len(self.index_file)])
             else:
                 try:
@@ -221,7 +235,7 @@ class ServeStaticBase:
         Check that the URL path is in canonical format i.e. has normalised
         slashes and no path traversal elements
         """
-        if "\\" in url or url.startswith("//"):
+        if "\\" in url or "\x00" in url or url.startswith("//"):
             return False
         normalised = normpath(url)
         if url.endswith("/") and url != "/":
@@ -230,8 +244,9 @@ class ServeStaticBase:
 
     @staticmethod
     def is_compressed_variant(path: str, stat_cache: dict[str, os.stat_result] | None = None) -> bool:
+        path_lower = path.lower()
         for suffix in (".gz", ".br", ".zstd"):
-            if path.endswith(suffix):
+            if path_lower.endswith(suffix):
                 uncompressed_path = path[: -len(suffix)]
                 if stat_cache is None:
                     return os.path.isfile(uncompressed_path)

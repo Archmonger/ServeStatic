@@ -187,14 +187,17 @@ class AsyncSlicedFile:
         await self.close()
 
 
+_MAX_HTTP_DATE_LENGTH = 256
+
+
 def _parse_http_date(value: str | None) -> tuple[int, ...] | None:
-    if not value:
+    if not value or len(value) > _MAX_HTTP_DATE_LENGTH:
         return None
     try:
         dt = parsedate_to_datetime(value)
+        return dt.utctimetuple()[:6] if dt.tzinfo is not None else dt.timetuple()[:6]
     except (TypeError, ValueError, OverflowError):
         return None
-    return dt.utctimetuple()[:6] if dt.tzinfo is not None else dt.timetuple()[:6]
 
 
 class StaticFile:

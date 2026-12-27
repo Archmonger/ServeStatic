@@ -143,6 +143,14 @@ extra-dependencies = ["django-stubs", "pyright", "brotli"]
 [tool.hatch.envs.python.scripts]
 type_check = ["pyright src"]
 
+# >>> Hatch Security Scripts <<<
+
+[tool.hatch.envs.security]
+extra-dependencies = ["httpx", "tabulate"]
+
+[tool.hatch.envs.security.scripts]
+probe = ["python scripts/security_probe.py"]
+
 # >>> Generic Tools <<<
 
 [tool.ruff]
