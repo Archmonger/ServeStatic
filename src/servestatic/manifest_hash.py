@@ -46,19 +46,30 @@ class ManifestHashGenerator:
         self, root: str | Path, keep_original: bool = True, log: Callable[[str], None] = print, quiet: bool = False
     ) -> None:
         self.root = Path(root).resolve()
+        self._input_root = Path(os.path.abspath(root))
         self.keep_original = keep_original
         self.log = (lambda _: None) if quiet else log
         self.manifest_path = self.root / "staticfiles.json"
+
+    def _normalize_path(self, path: Path) -> tuple[Path, Path, Path]:
+        """Return (logical_path, relative_path, base_root) without resolving file symlinks."""
+        logical_path = Path(os.path.abspath(path))
+        try:
+            return logical_path, logical_path.relative_to(self._input_root), self._input_root
+        except ValueError:
+            resolved_path = logical_path.resolve()
+            return resolved_path, resolved_path.relative_to(self.root), self.root
 
     def process(self, path: Path) -> tuple[str, str]:
         """
         Process a single file: hash it, copy to hashed name.
         Returns tuple of (relative_original_path, relative_hashed_path).
         """
-        rel_path = path.relative_to(self.root).as_posix()
+        path, rel_path_obj, base_root = self._normalize_path(path)
+        rel_path = rel_path_obj.as_posix()
         hashed_name_full = get_hashed_name(path)
         hashed_path = Path(hashed_name_full)
-        rel_hashed_path = hashed_path.relative_to(self.root).as_posix()
+        rel_hashed_path = hashed_path.relative_to(base_root).as_posix()
 
         if path != hashed_path:
             shutil.copy2(path, hashed_path)

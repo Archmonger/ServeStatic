@@ -62,9 +62,8 @@ class CompressedStaticFilesStorage(StaticFilesStorage):
         def _compress_path(path: str) -> list[tuple[str, str, bool]]:
             compressed: list[tuple[str, str, bool]] = []
             full_path = self.path(path)
-            prefix_len = len(full_path) - len(path)
             for compressed_path in compressor.compress(full_path):
-                compressed_name = compressed_path[prefix_len:]
+                compressed_name = path + compressed_path[len(full_path) :]
                 compressed.append((path, compressed_name, True))
             return compressed
 
@@ -92,7 +91,7 @@ class CompressedManifestStaticFilesStorage(ManifestStaticFilesStorage):
     compressor: Compressor | None
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
-        self.manifest_strict = getattr(settings, "SERVESTATIC_MANIFEST_STRICT", True)
+        self.manifest_strict = getattr(settings, "SERVESTATIC_MANIFEST_STRICT", self.manifest_strict)
         super().__init__(*args, **kwargs)
 
     def post_process(self, *args: Any, **kwargs: Any) -> _PostProcessT:  # pyright: ignore [reportIncompatibleMethodOverride]
@@ -125,8 +124,8 @@ class CompressedManifestStaticFilesStorage(ManifestStaticFilesStorage):
 
     def stat_static_root(self) -> dict[str, os.stat_result]:
         """Stats all the files within the static root folder."""
-        static_root = getattr(settings, "STATIC_ROOT", None)
-        if static_root is None:
+        static_root = getattr(self, "base_location", None) or getattr(settings, "STATIC_ROOT", None)
+        if not static_root:
             return {}
 
         # If static root is a Path object, convert it to a string
@@ -160,13 +159,15 @@ class CompressedManifestStaticFilesStorage(ManifestStaticFilesStorage):
         hashed_names = {}
         new_files = set()
         self.start_tracking_new_files(new_files)
-        for name, hashed_name, processed in files:
-            if hashed_name and not isinstance(processed, Exception):
-                clean_name = self.clean_name(name)
-                clean_hashed_name = self.clean_name(unquote(urlsplit(hashed_name).path))
-                hashed_names[clean_name] = clean_hashed_name
-            yield name, hashed_name, processed
-        self.stop_tracking_new_files()
+        try:
+            for name, hashed_name, processed in files:
+                if hashed_name and not isinstance(processed, Exception):
+                    clean_name = self.clean_name(name)
+                    clean_hashed_name = self.clean_name(unquote(urlsplit(hashed_name).path))
+                    hashed_names[clean_name] = clean_hashed_name
+                yield name, hashed_name, processed
+        finally:
+            self.stop_tracking_new_files()
         original_files = set(hashed_names.keys())
         hashed_files = set(hashed_names.values())
         # Compressed files which are themselves static sources (for example a
@@ -275,9 +276,8 @@ class CompressedManifestStaticFilesStorage(ManifestStaticFilesStorage):
         def _compress_path(path: str) -> list[tuple[str, str]]:
             compressed: list[tuple[str, str]] = []
             full_path = self.path(path)
-            prefix_len = len(full_path) - len(path)
             for compressed_path in compressor.compress(full_path):
-                compressed_name = compressed_path[prefix_len:]
+                compressed_name = path + compressed_path[len(full_path) :]
                 compressed.append((path, compressed_name))
             return compressed
 
@@ -298,7 +298,7 @@ class CompressedManifestStaticFilesStorage(ManifestStaticFilesStorage):
         if isinstance(exception, ValueError):
             message = exception.args[0] if len(exception.args) else ""
             # Stringly typed exceptions. Yay!
-            match = self._error_msg_re.search(message)
+            match = self._error_msg_re.search(message) if isinstance(message, str) else None
             if match:
                 extension = os.path.splitext(name)[1].lstrip(".").upper()
                 message = self._error_msg.format(
@@ -307,7 +307,10 @@ class CompressedManifestStaticFilesStorage(ManifestStaticFilesStorage):
                     missing=match.group(1),
                     ext=extension,
                 )
+                notes = getattr(exception, "__notes__", ())
                 exception = MissingFileError(message)
+                for note in notes:
+                    exception.add_note(note)
         return exception
 
     _error_msg_re = re.compile(r"^The file '(.+)' could not be found")

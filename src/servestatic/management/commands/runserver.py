@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from django.core.management.base import BaseCommand, CommandParser
 
 SERVESTATIC_APP_NAME = "servestatic"
+SERVESTATIC_APP_NAMES = frozenset({SERVESTATIC_APP_NAME, "servestatic.runserver_nostatic"})
 
 
 def find_fallback_runserver_command() -> type[BaseCommand] | None:
@@ -40,7 +41,7 @@ def iter_lower_priority_apps() -> Iterator[str]:
     """
     reached_servestatic = False
     for app_config in apps.get_app_configs():
-        if app_config.name == SERVESTATIC_APP_NAME:
+        if app_config.name in SERVESTATIC_APP_NAMES:
             reached_servestatic = True
         elif reached_servestatic:
             yield app_config.name

@@ -33,6 +33,9 @@ class ServeStaticASGI(ServeStaticBase):
             # decode_path_info() is the WSGI latin-1/UTF-8 transform and would
             # corrupt non-ASCII names.
             path = http_scope["path"]
+            root_path = http_scope.get("root_path", "").rstrip("/")
+            if root_path and (path == root_path or path.startswith(f"{root_path}/")):
+                path = path[len(root_path) :] or "/"
             if self.autorefresh:
                 static_file = await run_async_in_thread(self.find_file, path)
             else:
@@ -65,10 +68,14 @@ class FileServerASGI:
     async def __call__(self, scope: HTTPScope, receive: ASGIReceiveCallable, send: ASGISendCallable) -> None:
         # Convert ASGI headers into WSGI headers. Allows us to reuse all of our WSGI
         # header logic inside of aget_response().
-        wsgi_headers = {
-            "HTTP_" + key.decode("latin-1").upper().replace("-", "_"): value.decode("latin-1")
-            for key, value in scope["headers"]
-        }
+        wsgi_headers: dict[str, str] = {}
+        for key, value in scope["headers"]:
+            header_name = "HTTP_" + key.decode("latin-1").upper().replace("-", "_")
+            header_value = value.decode("latin-1")
+            if header_name in wsgi_headers:
+                wsgi_headers[header_name] = f"{wsgi_headers[header_name]},{header_value}"
+            else:
+                wsgi_headers[header_name] = header_value
         wsgi_headers["QUERY_STRING"] = scope["query_string"].decode("latin-1")
 
         # Check which efficient file-transmission extensions the ASGI server
@@ -90,7 +97,7 @@ class FileServerASGI:
                 status=int(response.status),
                 headers=[
                     # Convert headers back to ASGI spec
-                    (key.lower().replace("_", "-").encode("latin-1"), value.encode("latin-1"))
+                    (key.lower().encode("latin-1"), value.encode("latin-1"))
                     for key, value in response.headers
                     if value is not None
                 ],
@@ -120,8 +127,10 @@ class FileServerASGI:
             }
             if response.count is not None:
                 event["count"] = response.count
-            await send(cast("Any", event))
-            response.file.close()
+            try:
+                await send(cast("Any", event))
+            finally:
+                response.file.close()
             return
 
         # Head responses have no body, so we terminate early
@@ -154,4 +163,5 @@ class NotFoundASGI:
                 type="http.response.start", status=404, headers=[(b"content-type", b"text/plain")], trailers=False
             )
         )
-        await send(HTTPResponseBodyEvent(type="http.response.body", body=b"Not Found", more_body=False))
+        body = b"" if scope.get("method") == "HEAD" else b"Not Found"
+        await send(HTTPResponseBodyEvent(type="http.response.body", body=body, more_body=False))

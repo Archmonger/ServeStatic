@@ -5,6 +5,8 @@ import contextlib
 import gzip
 import os
 import re
+import stat
+import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from importlib import import_module
 from io import BytesIO
@@ -164,10 +166,11 @@ class Compressor:
             data = f.read()
 
         if self.minify:
-            if path.endswith(".css"):
+            path_lower = path.lower()
+            if path_lower.endswith(".css"):
                 with contextlib.suppress(UnicodeDecodeError):
                     data = rcssmin.cssmin(data.decode("utf-8")).encode("utf-8")  # type: ignore
-            elif path.endswith(".js"):
+            elif path_lower.endswith(".js"):
                 with contextlib.suppress(UnicodeDecodeError):
                     data = rjsmin.jsmin(data.decode("utf-8")).encode("utf-8")  # type: ignore
 
@@ -251,9 +254,18 @@ class Compressor:
     @staticmethod
     def write_data(path: str, data: bytes, suffix: str, stat_result: os.stat_result) -> str:
         filename = path + suffix
-        with open(filename, "wb") as f:
-            f.write(data)
-        os.utime(filename, (stat_result.st_atime, stat_result.st_mtime))
+        directory = os.path.dirname(filename) or "."
+        fd, tmp_path = tempfile.mkstemp(dir=directory, prefix=".servestatic-", suffix=suffix)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+            os.chmod(tmp_path, stat.S_IMODE(stat_result.st_mode))
+            os.utime(tmp_path, ns=(stat_result.st_atime_ns, stat_result.st_mtime_ns))
+            os.replace(tmp_path, filename)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_path)
+            raise
         return filename
 
 
@@ -306,6 +318,8 @@ def main(argv: list[str] | None = None) -> int:
         default=Compressor.SKIP_COMPRESS_EXTENSIONS,
     )
     args = parser.parse_args(argv)
+    if not os.path.isdir(args.root):
+        parser.error(f"Root directory '{args.root}' does not exist.")
 
     compressor = Compressor(
         extensions=args.extensions,
