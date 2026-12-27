@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING
 import pytest
 from django.test import override_settings
 
-from servestatic import ServeStatic, ServeStaticASGI
+from servestatic import ServeStatic, ServeStaticASGI, responders
 from servestatic.cli import main as cli_main
 from servestatic.middleware import ServeStaticMiddleware
-from servestatic.responders import MissingFileError, _parse_http_date
+from servestatic.responders import MissingFileError
 from servestatic.utils import AsyncFile, scantree
 
 if TYPE_CHECKING:
@@ -172,9 +172,9 @@ def test_is_compressed_variant_case_insensitive(tmp_path: Path):
 
 def test_parse_http_date_overflow_and_length_cap(tmp_path: Path):
     overflow_date = "Fri, 31 Dec 9999 23:59:59 -0100"
-    assert _parse_http_date(overflow_date) is None
-    assert _parse_http_date("Fri, 31 Dec 9999 23:59:59 -2359") is None
-    assert _parse_http_date("Mon, 01 Jan 1970 00:00:00 " + "A" * 300) is None
+    assert responders._parse_http_date(overflow_date) is None
+    assert responders._parse_http_date("Fri, 31 Dec 9999 23:59:59 -2359") is None
+    assert responders._parse_http_date("Mon, 01 Jan 1970 00:00:00 " + "A" * 300) is None
 
     (tmp_path / "app.js").write_bytes(b"console.log(1);")
     wsgi_app = ServeStatic(None, root=tmp_path, prefix="/static/")

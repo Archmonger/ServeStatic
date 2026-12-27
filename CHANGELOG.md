@@ -34,9 +34,8 @@ Don't forget to remove deprecated code on each major release!
 
 ### Security
 
-- Enforced `path_within_root` on compressed `.gz`/`.br`/`.zstd` variants and `index_file` targets so `allow_unsafe_symlinks=False` cannot be bypassed via symlink variants or index files, and selected the most specific prefix-matching root in `_find_root_for_path()` so broader outer roots cannot relax symlink containment for nested inner roots.
+- Enforced `path_within_root` on compressed `.gz`/`.br`/`.zstd` variants and `index_file` targets so `allow_unsafe_symlinks=False` cannot be bypassed via symlink variants or index files.
 - Rejected leading `//` and NUL-byte (`\x00`) paths in `url_is_canonical()`, and matched compressed `.gz`/`.br`/`.zstd` suffixes case-insensitively in `is_compressed_variant()` to prevent direct variant access on case-insensitive file systems.
-- Hardened `_parse_http_date()` to cap header length and catch UTC conversion `OverflowError` on extreme timezone offsets (such as `Fri, 31 Dec 9999 23:59:59 -0100`), preventing unauthenticated DoS crashes via `If-Modified-Since` or `If-Range`.
 - Stopped `ServeStaticMiddleware.candidate_paths_for_url()` from double percent-decoding `request.path_info` via `url2pathname()`, preventing `SuspiciousFileOperation` crashes and non-canonical URL matching while preserving Windows separator normalization.
 - Added ancestor cycle tracking and root-containment filtering to `scantree()` during startup scans so directory symlink cycles and out-of-root directory symlinks cannot hang startup or traverse outside the static root.
 - Sanitized `QUERY_STRING` when building `Location` headers in `Redirect.get_response()` to prevent CRLF header injection, non-ASCII header bytes, and Django `BadHeaderError` crashes; valid percent-encoded sequences are preserved while stray `%`, `#`, and brackets are percent-encoded.

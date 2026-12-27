@@ -3,13 +3,8 @@ This script performs a series of security probes against both the WSGI and ASGI 
 for vulnerabilities. The results are printed in a report format, indicating whether each probe passed or failed
 for both WSGI and ASGI implementations.
 
-This can be run via the command `uv run --with-editable . scripts/security_probe.py` from the project root.
+This can be run via the command `hatch run security:probe` from the project root.
 """
-
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["httpx", "tabulate"]
-# ///
 
 from __future__ import annotations
 

@@ -155,13 +155,14 @@ jobs:
         with:
           python-version: "3.x"
           cache: "pip"
-      - name: Install uv
+      - name: Install Hatch
         run: |
-          pip3 --quiet install --upgrade uv
+          pip3 --quiet install --upgrade hatch uv
+          hatch --version
           uv --version
       - name: Run security probe
         run: |
-          uv run --with-editable . scripts/security_probe.py
+          hatch run security:probe
 
   coverage-python:
     name: Check Python Coverage
