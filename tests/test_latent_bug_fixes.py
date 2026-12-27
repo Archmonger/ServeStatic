@@ -551,6 +551,7 @@ def test_middleware_honors_injected_settings_and_closes_async_file_response(tmp_
     it = iter(resp)
     next(it)
     resp.close()
+    it.close()
     assert af.closed is True
     assert af.file_obj is None
 

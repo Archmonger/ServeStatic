@@ -197,14 +197,13 @@ class AsyncToSyncIterator:
         finally:
             aclose = getattr(generator, "aclose", None)
             if aclose is not None:
-                with contextlib.suppress(Exception):
-                    try:
-                        asyncio.get_running_loop()
-                    except RuntimeError:
-                        loop.run_until_complete(aclose())
-                    else:
-                        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as close_executor:
-                            close_executor.submit(loop.run_until_complete, aclose()).result()
+                with (
+                    contextlib.suppress(Exception),
+                    concurrent.futures.ThreadPoolExecutor(
+                        max_workers=1, thread_name_prefix="ServeStatic-AsyncFile-Close"
+                    ) as close_executor,
+                ):
+                    close_executor.submit(loop.run_until_complete, aclose()).result()
             loop.close()
             thread_executor.shutdown(wait=True)
 
