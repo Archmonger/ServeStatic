@@ -13,6 +13,10 @@ Don't forget to remove deprecated code on each major release!
 
 ## [Unreleased]
 
+- No changes here, yet!
+
+## [4.5.2] - 2026-12-26
+
 ### Fixed
 
 - A `Range: bytes=-0` request, which asks for a zero-length suffix, now returns `416 Range Not Satisfiable` instead of serving the whole file with `206 Partial Content`.
@@ -268,7 +272,8 @@ Don't forget to remove deprecated code on each major release!
 
 - Forked from [`whitenoise`](https://github.com/evansd/whitenoise) to add ASGI support.
 
-[Unreleased]: https://github.com/Archmonger/ServeStatic/compare/4.5.1...HEAD
+[Unreleased]: https://github.com/Archmonger/ServeStatic/compare/4.5.2...HEAD
+[4.5.2]: https://github.com/Archmonger/ServeStatic/compare/4.5.1...4.5.2
 [4.5.1]: https://github.com/Archmonger/ServeStatic/compare/4.5.0...4.5.1
 [4.5.0]: https://github.com/Archmonger/ServeStatic/compare/4.4.1...4.5.0
 [4.4.1]: https://github.com/Archmonger/ServeStatic/compare/4.4.0...4.4.1
