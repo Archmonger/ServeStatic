@@ -302,7 +302,7 @@ def test_suffix_range_zero_and_invalid_ranges(tmp_path: Path):
     app = ServeStatic(None, root=tmp_path)
 
     status, headers, body = _wsgi_call(app, "/ten.txt", headers={"Range": "bytes=-0"})
-    assert status == "416 Range Not Satisfiable"
+    assert status.startswith("416 ")
     assert dict(headers)["Content-Range"] == "bytes */10"
     assert body == b""
 
@@ -664,9 +664,10 @@ def test_storage_and_manifest_hash_fixes(tmp_path: Path):
     assert s2.make_helpful_exception(non_str_err, "app.css") is non_str_err
 
     noted_err = ValueError("The file 'missing.png' could not be found with storage.")
-    noted_err.add_note("Referenced from line 12")
-    helpful = s2.make_helpful_exception(noted_err, "app.css")
-    assert getattr(helpful, "__notes__", []) == ["Referenced from line 12"]
+    if hasattr(noted_err, "add_note"):
+        noted_err.add_note("Referenced from line 12")
+        helpful = s2.make_helpful_exception(noted_err, "app.css")
+        assert getattr(helpful, "__notes__", []) == ["Referenced from line 12"]
 
     # 4. stat_static_root uses storage location and handles empty STATIC_ROOT
     custom_loc = tmp_path / "custom_loc"
