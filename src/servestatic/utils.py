@@ -195,17 +195,21 @@ class AsyncToSyncIterator:
                 while True:
                     yield thread_executor.submit(loop.run_until_complete, generator.__anext__()).result()
         finally:
-            aclose = getattr(generator, "aclose", None)
-            if aclose is not None:
-                with (
-                    contextlib.suppress(Exception),
-                    concurrent.futures.ThreadPoolExecutor(
-                        max_workers=1, thread_name_prefix="ServeStatic-AsyncFile-Close"
-                    ) as close_executor,
-                ):
-                    close_executor.submit(loop.run_until_complete, aclose()).result()
-            loop.close()
-            thread_executor.shutdown(wait=True)
+            try:
+                aclose = getattr(generator, "aclose", None)
+                if aclose is not None:
+                    with (
+                        contextlib.suppress(Exception),
+                        concurrent.futures.ThreadPoolExecutor(
+                            max_workers=1, thread_name_prefix="ServeStatic-AsyncFile-Close"
+                        ) as close_executor,
+                    ):
+                        close_executor.submit(loop.run_until_complete, aclose()).result()
+            finally:
+                try:
+                    loop.close()
+                finally:
+                    thread_executor.shutdown(wait=True)
 
 
 def open_lazy(

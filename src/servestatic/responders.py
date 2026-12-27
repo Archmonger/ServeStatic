@@ -10,7 +10,7 @@ from email.utils import formatdate, parsedate, parsedate_to_datetime
 from http import HTTPStatus
 from io import BufferedIOBase
 from typing import TYPE_CHECKING, cast
-from urllib.parse import quote
+from urllib.parse import quote, quote_from_bytes
 from wsgiref.headers import Headers
 
 from servestatic.utils import AsyncFile, parse_accept_encoding
@@ -622,6 +622,9 @@ class StaticFile:
 class Redirect:
     __slots__ = ("headers", "location", "response")
 
+    _QUERY_PERCENT_RE = re.compile(rb"%(?![0-9A-Fa-f]{2})")
+    _QUERY_SAFE = ":/?@!$&'()*+,;=%"
+
     def __init__(self, location: str, headers: Mapping[str, str] | None = None) -> None:
         self.headers: list[tuple[str, str | None]] = list(headers.items()) if headers else []
         self.location = quote(location.encode("utf8"))
@@ -637,7 +640,10 @@ class Redirect:
             raw_query = query_string.encode("latin-1")
         except UnicodeEncodeError:
             raw_query = query_string.encode("utf-8")
-        safe_query = quote(raw_query, safe=":/?#[]@!$&'()*+,;=%")
+        # Escape stray percent signs while preserving valid percent-encoded
+        # octets, and encode query delimiters such as '#' and brackets.
+        raw_query = self._QUERY_PERCENT_RE.sub(b"%25", raw_query)
+        safe_query = quote_from_bytes(raw_query, safe=self._QUERY_SAFE)
         return Response(
             HTTPStatus.FOUND,
             [*self.headers, ("Location", f"{self.location}?{safe_query}")],

@@ -250,6 +250,40 @@ def test_async_to_sync_iterator_closes_generator_on_early_stop(tmp_path: Path):
     asyncio.run(run_inside_loop())
 
 
+def test_async_to_sync_iterator_cleanup_runs_when_aclose_raises_baseexception(monkeypatch):
+    created_loops = []
+    real_new_event_loop = asyncio.new_event_loop
+
+    def tracking_new_event_loop():
+        loop = real_new_event_loop()
+        created_loops.append(loop)
+        return loop
+
+    monkeypatch.setattr(asyncio, "new_event_loop", tracking_new_event_loop)
+
+    class FailingCloseAsyncIter:
+        def __init__(self) -> None:
+            self.sent = False
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self) -> bytes:
+            if self.sent:
+                raise StopAsyncIteration
+            self.sent = True
+            return b"hi"
+
+        async def aclose(self) -> None:
+            raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        list(AsyncToSyncIterator(FailingCloseAsyncIter()))
+
+    assert len(created_loops) == 1
+    assert created_loops[0].is_closed()
+
+
 def test_async_file_double_close_and_cross_loop_and_trio_cancel(tmp_path: Path):
     f = tmp_path / "data.bin"
     f.write_bytes(b"hello world")
@@ -425,6 +459,12 @@ def test_redirect_method_enforcement_and_query_sanitization():
     loc_u = dict(resp_unicode.headers)["Location"]
     assert loc_u == "docs/?q=%E2%9C%93"
 
+    resp_fragment = redir.get_response("GET", {"QUERY_STRING": "x=1#frag"})
+    assert dict(resp_fragment.headers)["Location"] == "docs/?x=1%23frag"
+
+    resp_percent = redir.get_response("GET", {"QUERY_STRING": "a=%20%2F&b=%zz&c=[1]"})
+    assert dict(resp_percent.headers)["Location"] == "docs/?a=%20%2F&b=%25zz&c=%5B1%5D"
+
 
 # --- 3. ASGI / WSGI / Middleware ---
 
@@ -596,6 +636,23 @@ def test_cli_dest_inside_src_and_rerun_manifest_and_early_validation(tmp_path: P
     assert not dest2.exists()
 
 
+def test_cli_hashes_source_precompressed_assets(tmp_path: Path):
+    src = tmp_path / "src"
+    src.mkdir()
+    raw = b"console.log('hello');\n" * 50
+    (src / "app.js").write_bytes(raw)
+    (src / "app.js.gz").write_bytes(gzip.compress(raw))
+    dest = tmp_path / "dest"
+
+    assert cli_main(["--hash", "--manifest", str(src), str(dest)]) == 0
+
+    manifest = json.loads((dest / "staticfiles.json").read_text())
+    assert set(manifest["paths"]) == {"app.js", "app.js.gz"}
+    for original, hashed in manifest["paths"].items():
+        assert hashed != original
+        assert (dest / hashed).is_file()
+
+
 def test_compress_main_nonexistent_root_and_case_minify_and_atomic_write(tmp_path: Path, monkeypatch):
     with pytest.raises(SystemExit) as exc:
         compress_main([str(tmp_path / "does_not_exist")])
@@ -702,6 +759,44 @@ def test_storage_and_manifest_hash_fixes(tmp_path: Path):
         rel_orig, rel_hashed = gen.process(link_root / "app.js")
         assert rel_orig == "app.js"
         assert rel_hashed.startswith("app.")
+
+
+def test_manifest_hash_preserves_symlinked_file_aliases(tmp_path: Path):
+    if sys.platform == "win32":
+        pytest.skip("POSIX symlink test")
+
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "target.js").write_text("target = true;")
+    (root / "alias.js").symlink_to("target.js")
+    outside = tmp_path / "outside.js"
+    outside.write_text("outside = true;")
+    (root / "external.js").symlink_to(outside)
+
+    generator = ManifestHashGenerator(root, keep_original=False, quiet=True)
+
+    rel_orig, rel_hashed = generator.process(root / "alias.js")
+    assert rel_orig == "alias.js"
+    assert rel_hashed.startswith("alias.")
+    assert rel_hashed.endswith(".js")
+    assert (root / rel_hashed).is_file()
+    assert not (root / "alias.js").exists()
+    assert (root / "target.js").is_file()
+
+    rel_orig, rel_hashed = generator.process(root / "external.js")
+    assert rel_orig == "external.js"
+    assert (root / rel_hashed).is_file()
+    assert not (root / "external.js").exists()
+    assert outside.is_file()
+
+    link_root = tmp_path / "link_root"
+    link_root.symlink_to(root)
+    (root / "linked.js").write_text("linked = true;")
+    via_link = ManifestHashGenerator(link_root, quiet=True)
+    assert via_link.process(link_root / "linked.js")[0] == "linked.js"
+    assert via_link.process(root / "linked.js")[0] == "linked.js"
+    with pytest.raises(ValueError):
+        via_link.process(outside)
 
 
 # --- 6. Django checks & runserver ---
