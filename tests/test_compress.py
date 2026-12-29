@@ -93,6 +93,21 @@ def test_main_error(files_dir):
     assert excinfo.value.args == ("woops",)
 
 
+@pytest.mark.parametrize("root_kind", ["missing", "file"])
+def test_main_rejects_root_that_is_not_a_directory(tmp_path, capsys, root_kind):
+    if root_kind == "missing":
+        root = tmp_path / "does-not-exist"
+    else:
+        root = tmp_path / "a-file.css"
+        root.write_text("body {}")
+
+    with pytest.raises(SystemExit) as excinfo:
+        compress_main([str(root), "--quiet"])
+
+    assert excinfo.value.code == 2
+    assert f"root is not a directory: {root}" in capsys.readouterr().err
+
+
 def test_compress_minify_raises_when_dependency_missing(monkeypatch):
     monkeypatch.setattr(compress_module, "rcssmin", None)
     monkeypatch.setattr(compress_module, "rjsmin", None)

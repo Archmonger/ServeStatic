@@ -13,7 +13,9 @@ Don't forget to remove deprecated code on each major release!
 
 ## [Unreleased]
 
-- No changes here, yet!
+### Fixed
+
+- The legacy `servestatic.compress` CLI now reports `root is not a directory: <path>` for a missing or non-directory root.
 
 ## [4.5.2] - 2026-12-26
 
