@@ -833,6 +833,17 @@ def test_parse_byte_range_accepts_open_ended_and_zero_suffix_variants():
     assert StaticFile.parse_byte_range("bytes=-000") == (1, 0)
 
 
+def test_parse_byte_range_unit_is_case_insensitive():
+    # Range unit names are case-insensitive (RFC 9110, section 14.1),
+    # so "Bytes=0-1" must be honoured like "bytes=0-1" instead of
+    # being ignored and returning the whole file.
+    assert StaticFile.parse_byte_range("bytes=0-1") == (0, 1)
+    assert StaticFile.parse_byte_range("Bytes=0-1") == (0, 1)
+    assert StaticFile.parse_byte_range("BYTES=-3") == (-3, None)
+    with pytest.raises(ValueError):
+        StaticFile.parse_byte_range("items=0-1")
+
+
 def test_get_path_and_headers_raises_when_no_alternatives_match():
     responder = StaticFile(__file__, [], stat_cache={__file__: fake_stat_entry(st_mtime=1)})
     responder.alternatives = []
