@@ -15,6 +15,14 @@ Don't forget to remove deprecated code on each major release!
 
 - No changes here, yet!
 
+## [4.5.3] - 2026-12-29
+
+### Fixed
+
+- Byte-range `Range` headers now treat the range unit case-insensitively per RFC 9110 section 14.1, so `Bytes=0-1` and `BYTES=-3` are honoured instead of being ignored and returning the full file.
+- The legacy `servestatic.compress` CLI now reports `root is not a directory: <path>` for a missing or non-directory root.
+- The `servestatic` CLI now rejects a `src` path that exists but is not a directory with a clear error and exit code 2 instead of raising `NotADirectoryError` during the copy step.
+
 ## [4.5.2] - 2026-12-26
 
 ### Fixed
@@ -272,7 +280,8 @@ Don't forget to remove deprecated code on each major release!
 
 - Forked from [`whitenoise`](https://github.com/evansd/whitenoise) to add ASGI support.
 
-[Unreleased]: https://github.com/Archmonger/ServeStatic/compare/4.5.2...HEAD
+[Unreleased]: https://github.com/Archmonger/ServeStatic/compare/4.5.3...HEAD
+[4.5.3]: https://github.com/Archmonger/ServeStatic/compare/4.5.2...4.5.3
 [4.5.2]: https://github.com/Archmonger/ServeStatic/compare/4.5.1...4.5.2
 [4.5.1]: https://github.com/Archmonger/ServeStatic/compare/4.5.0...4.5.1
 [4.5.0]: https://github.com/Archmonger/ServeStatic/compare/4.4.1...4.5.0

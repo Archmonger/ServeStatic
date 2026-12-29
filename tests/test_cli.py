@@ -21,6 +21,19 @@ def test_cli_invalid_src(capsys):
     assert "does not exist" in captured.err
 
 
+def test_cli_src_is_not_a_directory(tmp_path, capsys):
+    src = tmp_path / "src-file.txt"
+    src.write_text("not a directory")
+    dest = tmp_path / "dest"
+
+    with pytest.raises(SystemExit) as excinfo:
+        main(["--hash", str(src), str(dest)])
+
+    assert excinfo.value.code == 2
+    assert f"Source path '{src.resolve()}' is not a directory." in capsys.readouterr().err
+    assert not dest.exists()
+
+
 def test_cli_hash_basic(tmp_path):
     src = tmp_path / "src"
     src.mkdir()

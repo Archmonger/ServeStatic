@@ -444,6 +444,26 @@ def test_request_last_byte_plus_one_is_out_of_range(server, files):
     assert response.headers["Content-Range"] == f"bytes */{len(files.js_content)}"
 
 
+@pytest.mark.parametrize("range_header", ["bytes=0-3", "Bytes=0-3", "BYTES=0-3", "bYtEs=0-3"])
+def test_case_insensitive_range_unit(server, files, range_header):
+    response = server.get(files.js_url, headers={"Range": range_header})
+    assert response.status_code == 206
+    assert response.content == files.js_content[:4]
+
+
+def test_case_insensitive_suffix_range_unit(server, files):
+    response = server.get(files.js_url, headers={"Range": "BYTES=-3"})
+    assert response.status_code == 206
+    assert response.content == files.js_content[-3:]
+
+
+@pytest.mark.parametrize("range_header", ["Items=0-3", "Items=-3"])
+def test_case_insensitive_invalid_range_unit_ignored(server, files, range_header):
+    response = server.get(files.js_url, headers={"Range": range_header})
+    assert response.status_code == 200
+    assert response.content == files.js_content
+
+
 def test_zero_length_suffix_range_error(server, files):
     response = server.get(files.js_url, headers={"Range": "bytes=-0"})
     assert response.status_code == 416
@@ -831,6 +851,17 @@ def test_parse_byte_range_accepts_open_ended_and_zero_suffix_variants():
     assert StaticFile.parse_byte_range("bytes=21-") == (21, None)
     assert StaticFile.parse_byte_range("bytes=-0") == (1, 0)
     assert StaticFile.parse_byte_range("bytes=-000") == (1, 0)
+
+
+def test_parse_byte_range_unit_is_case_insensitive():
+    # Range unit names are case-insensitive (RFC 9110, section 14.1),
+    # so "Bytes=0-1" must be honoured like "bytes=0-1" instead of
+    # being ignored and returning the whole file.
+    assert StaticFile.parse_byte_range("bytes=0-1") == (0, 1)
+    assert StaticFile.parse_byte_range("Bytes=0-1") == (0, 1)
+    assert StaticFile.parse_byte_range("BYTES=-3") == (-3, None)
+    with pytest.raises(ValueError):
+        StaticFile.parse_byte_range("items=0-1")
 
 
 def test_get_path_and_headers_raises_when_no_alternatives_match():
