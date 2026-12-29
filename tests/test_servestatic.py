@@ -444,6 +444,26 @@ def test_request_last_byte_plus_one_is_out_of_range(server, files):
     assert response.headers["Content-Range"] == f"bytes */{len(files.js_content)}"
 
 
+@pytest.mark.parametrize("range_header", ["bytes=0-3", "Bytes=0-3", "BYTES=0-3", "bYtEs=0-3"])
+def test_case_insensitive_range_unit(server, files, range_header):
+    response = server.get(files.js_url, headers={"Range": range_header})
+    assert response.status_code == 206
+    assert response.content == files.js_content[:4]
+
+
+def test_case_insensitive_suffix_range_unit(server, files):
+    response = server.get(files.js_url, headers={"Range": "BYTES=-3"})
+    assert response.status_code == 206
+    assert response.content == files.js_content[-3:]
+
+
+@pytest.mark.parametrize("range_header", ["Items=0-3", "Items=-3"])
+def test_case_insensitive_invalid_range_unit_ignored(server, files, range_header):
+    response = server.get(files.js_url, headers={"Range": range_header})
+    assert response.status_code == 200
+    assert response.content == files.js_content
+
+
 def test_zero_length_suffix_range_error(server, files):
     response = server.get(files.js_url, headers={"Range": "bytes=-0"})
     assert response.status_code == 416
