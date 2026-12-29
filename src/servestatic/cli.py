@@ -126,6 +126,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if not src_path.exists():
         parser.error(f"Source directory '{src_path}' does not exist.")
+    if not src_path.is_dir():
+        parser.error(f"Source path '{src_path}' is not a directory.")
     if src_path == dest_path:
         parser.error("Source and destination directories cannot be the same.")
     if dest_path.is_relative_to(src_path):
