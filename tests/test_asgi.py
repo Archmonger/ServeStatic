@@ -108,6 +108,35 @@ def test_request_range_response(application, test_files):
     assert send.body == test_files.js_content[:14]
 
 
+@pytest.mark.parametrize("range_header", [b"bytes=0-13", b"Bytes=0-13", b"BYTES=0-13", b"bYtEs=0-13"])
+def test_request_range_response_case_insensitive_unit(application, test_files, range_header):
+    scope = AsgiHttpScopeEmulator({"path": "/static/app.js", "headers": [(b"range", range_header)]})
+    receive = AsgiReceiveEmulator()
+    send = AsgiSendEmulator()
+    asyncio.run(application(scope, receive, send))
+    assert send.status == 206
+    assert send.body == test_files.js_content[:14]
+
+
+def test_request_suffix_range_response_case_insensitive_unit(application, test_files):
+    scope = AsgiHttpScopeEmulator({"path": "/static/app.js", "headers": [(b"range", b"BYTES=-3")]})
+    receive = AsgiReceiveEmulator()
+    send = AsgiSendEmulator()
+    asyncio.run(application(scope, receive, send))
+    assert send.status == 206
+    assert send.body == test_files.js_content[-3:]
+
+
+@pytest.mark.parametrize("range_header", [b"Items=0-13", b"Items=-3"])
+def test_invalid_range_unit_ignored(application, test_files, range_header):
+    scope = AsgiHttpScopeEmulator({"path": "/static/app.js", "headers": [(b"range", range_header)]})
+    receive = AsgiReceiveEmulator()
+    send = AsgiSendEmulator()
+    asyncio.run(application(scope, receive, send))
+    assert send.status == 200
+    assert send.body == test_files.js_content
+
+
 def test_out_of_range_error(application, test_files):
     scope = AsgiHttpScopeEmulator({"path": "/static/app.js", "headers": [(b"range", b"bytes=10000-11000")]})
     receive = AsgiReceiveEmulator()

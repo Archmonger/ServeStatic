@@ -15,6 +15,7 @@ Don't forget to remove deprecated code on each major release!
 
 ### Fixed
 
+- Byte-range `Range` headers now treat the range unit case-insensitively per RFC 9110 section 14.1, so `Bytes=0-1` and `BYTES=-3` are honoured instead of being ignored and returning the full file.
 - The legacy `servestatic.compress` CLI now reports `root is not a directory: <path>` for a missing or non-directory root.
 - The `servestatic` CLI now rejects a `src` path that exists but is not a directory with a clear error and exit code 2 instead of raising `NotADirectoryError` during the copy step.
 

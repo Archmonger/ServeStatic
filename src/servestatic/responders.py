@@ -414,7 +414,7 @@ class StaticFile:
     @staticmethod
     def parse_byte_range(range_header: str) -> tuple[int, int | None]:
         units, _, range_spec = range_header.strip().partition("=")
-        if units != "bytes":
+        if units.lower() != "bytes":
             raise ValueError
         # Only handle a single range spec. Multiple ranges will trigger a
         # ValueError below which will result in the Range header being ignored
