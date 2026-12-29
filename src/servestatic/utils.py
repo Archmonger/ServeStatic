@@ -228,25 +228,6 @@ class AsyncToSyncIterator:
                     thread_executor.shutdown(wait=True)
 
 
-def open_lazy(
-    f: Callable[Concatenate[AsyncFile, P], Awaitable[T]],
-) -> Callable[Concatenate[AsyncFile, P], Awaitable[T]]:
-    """Decorator that ensures the file is open before calling a function.
-    This can be turned into a @staticmethod on `AsyncFile` once we drop Python 3.9 compatibility.
-    """
-
-    @functools.wraps(f)
-    async def wrapper(self: AsyncFile, *args: P.args, **kwargs: P.kwargs) -> T:
-        if self.closed:
-            msg = "I/O operation on closed file."
-            raise ValueError(msg)
-        if self.file_obj is None:
-            self.file_obj = await self._execute(open, *self.open_args)
-        return await f(self, *args, **kwargs)
-
-    return wrapper
-
-
 class AsyncFile:
     """An async clone of the Python `open` function that utilizes threads for async file IO.
 
@@ -319,6 +300,23 @@ class AsyncFile:
             with contextlib.suppress(Exception):
                 file_obj.close()
         self._shutdown_executor()
+
+    @staticmethod
+    def open_lazy(
+        f: Callable[Concatenate[AsyncFile, P], Awaitable[T]],
+    ) -> Callable[Concatenate[AsyncFile, P], Awaitable[T]]:
+        """Decorator that ensures the file is open before calling a function."""
+
+        @functools.wraps(f)
+        async def wrapper(self: AsyncFile, *args: P.args, **kwargs: P.kwargs) -> T:
+            if self.closed:
+                msg = "I/O operation on closed file."
+                raise ValueError(msg)
+            if self.file_obj is None:
+                self.file_obj = await self._execute(open, *self.open_args)
+            return await f(self, *args, **kwargs)
+
+        return wrapper
 
     @open_lazy
     async def read(self, size: int = -1) -> bytes:

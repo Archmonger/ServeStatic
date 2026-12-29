@@ -13,7 +13,9 @@ Don't forget to remove deprecated code on each major release!
 
 ## [Unreleased]
 
-- No changes here, yet!
+### Changed
+
+- Moved `servestatic.utils.open_lazy` into a class method `servestatic.utils.AsyncFile.open_lazy`. This function was not documented as part of the public API, thus `servestatic` will not receive a major version revision for this change.
 
 ## [4.5.3] - 2026-12-29
 
