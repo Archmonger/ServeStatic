@@ -319,7 +319,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     if not os.path.isdir(args.root):
-        parser.error(f"Root directory '{args.root}' does not exist.")
+        parser.error(f"root is not a directory: {args.root}")
 
     compressor = Compressor(
         extensions=args.extensions,
